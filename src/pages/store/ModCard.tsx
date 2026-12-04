@@ -28,14 +28,16 @@ interface ModCardProps {
 // 横条式资源行（一行一个）：左侧图标 + 中间信息 + 右侧操作
 export function ModCard({ mod, actionLabel = "安装", onOpen }: ModCardProps) {
   return (
-    <div
+    <button
+      type="button"
       className="group relative flex items-center gap-4 px-4 py-3 rounded-xl
         transition-[translate,transform,box-shadow,border-color] duration-200 ease-spring-soft
         bg-white/85 dark:bg-black/45
         border border-black/[0.06] dark:border-white/[0.07]
         hover:-translate-y-0.5 hover:shadow-md hover:border-primary/25 dark:hover:border-primary/25
-        cursor-pointer"
+        w-full cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
       onClick={() => onOpen(mod)}
+      aria-label={`${actionLabel}：${mod.name}`}
     >
       {/* 图标 */}
       <div className="w-12 h-12 rounded-lg overflow-hidden bg-foreground/[0.05] dark:bg-white/[0.05] flex items-center justify-center shrink-0">
@@ -86,6 +88,6 @@ export function ModCard({ mod, actionLabel = "安装", onOpen }: ModCardProps) {
           <ChevronRight className="w-3.5 h-3.5" />
         </span>
       </div>
-    </div>
+    </button>
   );
 }

@@ -1,20 +1,51 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
-import { JavaNewsSection } from "./JavaNewsSection";
+import { FadeText } from "@/components/ui/fade-text";
+import { usePageShellNav } from "@/components/page-shell";
 
-/**
- * 资源页 → Today 子页面。
- *
- * 布局：顶部居中一个胶囊形横向搜索框（上方一行提示文字），
- * 搜索框下方是「Java 版资讯」卡片区（只展示 Java 类官方资讯）。
- * 搜索结果区还没接（后续补），回车暂时只阻止表单默认提交。
- */
+const SEARCH_PROMPTS = [
+  "天公作美，搜点什么...",
+  "今天又要玩些什么？",
+  "在这里开始思索...",
+  "海内存知己，天涯若比邻",
+  "来玩点什么...",
+];
+
+function randomPrompt(except?: string): string {
+  const options = except
+    ? SEARCH_PROMPTS.filter((prompt) => prompt !== except)
+    : SEARCH_PROMPTS;
+  return options[Math.floor(Math.random() * options.length)];
+}
+
 export function TodayView() {
   const [keyword, setKeyword] = useState("");
+  const [prompt, setPrompt] = useState(() => randomPrompt());
+  const { activeKey } = usePageShellNav();
+  const previousActiveKey = useRef(activeKey);
+
+  useEffect(() => {
+    if (activeKey !== "today") {
+      previousActiveKey.current = activeKey;
+      return;
+    }
+
+    if (previousActiveKey.current !== "today") {
+      setPrompt(randomPrompt());
+    }
+    previousActiveKey.current = activeKey;
+
+    const timer = window.setInterval(() => {
+      setPrompt((current) => randomPrompt(current));
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [activeKey]);
 
   return (
-    <div className="flex min-h-full w-full flex-col items-center gap-4 px-8 pt-[11vh] pb-10">
-      <p className="text-[30px] text-muted-foreground">天公作美，搜点什么...</p>
+    <div className="flex min-h-full w-full flex-col items-center justify-center gap-4 px-8 py-10">
+      <p className="text-[30px] text-muted-foreground">
+        <FadeText value={prompt} />
+      </p>
 
       <form
         className="w-full max-w-[560px]"
@@ -39,8 +70,6 @@ export function TodayView() {
           />
         </div>
       </form>
-
-      <JavaNewsSection />
     </div>
   );
 }

@@ -31,15 +31,21 @@ interface ResourceBrowseViewProps {
   projectType: "mod" | "modpack";
   /** 是否支持安装（整合包暂不支持安装） */
   canInstall: boolean;
-  /** 外层滚动容器（用于无限滚动检测） */
-  scrollRef: React.RefObject<HTMLElement | null>;
+  /** 从资源首页带入的搜索词 */
+  initialQuery?: string;
+  searchRequestId?: number;
 }
 
-export function ResourceBrowseView({ projectType, canInstall, scrollRef }: ResourceBrowseViewProps) {
+export function ResourceBrowseView({
+  projectType,
+  canInstall,
+  initialQuery = "",
+  searchRequestId = 0,
+}: ResourceBrowseViewProps) {
   const { searchResults, total, hasMore, loading, error, search, clear } = useModsStore();
 
   // 页面筛选状态
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [gameVersion, setGameVersion] = useState<string | undefined>();
   const [loader, setLoader] = useState<string | undefined>();
   const [category, setCategory] = useState<string | undefined>();
@@ -62,10 +68,17 @@ export function ResourceBrowseView({ projectType, canInstall, scrollRef }: Resou
 
   const doSearch = useCallback((params: Parameters<typeof search>[0]) => search(params), [search]);
 
+  useEffect(() => {
+    setQuery(initialQuery);
+    setGameVersion(undefined);
+    setLoader(undefined);
+    setCategory(undefined);
+  }, [initialQuery, searchRequestId]);
+
   // 分类切换：重置筛选与结果
   useEffect(() => {
     clear();
-    setQuery("");
+    setQuery(initialQuery);
     setGameVersion(undefined);
     setLoader(undefined);
     setCategory(undefined);
@@ -85,7 +98,7 @@ export function ResourceBrowseView({ projectType, canInstall, scrollRef }: Resou
       doSearch({ query, gameVersion, loader, category, projectType: projectTypeRef.current, page: 1 });
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, gameVersion, loader, category, doSearch]);
+  }, [query, gameVersion, loader, category, doSearch, searchRequestId]);
 
   // 无限滚动：滚动到底部附近时加载下一页
   const loadMore = useCallback(() => {
@@ -109,16 +122,6 @@ export function ResourceBrowseView({ projectType, canInstall, scrollRef }: Resou
         setLoadingMore(false);
       });
   }, []);
-
-  useEffect(() => {
-    const el = scrollRef?.current;
-    if (!el) return;
-    const onScroll = () => {
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 300) loadMore();
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [scrollRef, loadMore]);
 
   const hasFilter = Boolean(query || gameVersion || loader || category);
 
@@ -153,6 +156,10 @@ export function ResourceBrowseView({ projectType, canInstall, scrollRef }: Resou
 
   return (
     <div className="min-h-full">
+      <div role="note" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
+        该页面UI用于测试功能是否有效，不是最终设计
+      </div>
+
       {/* 页头：标题 + 搜索框 */}
       <div className="flex items-center justify-between gap-4 mb-5">
         <div className="min-w-0">
@@ -164,6 +171,7 @@ export function ResourceBrowseView({ projectType, canInstall, scrollRef }: Resou
           <Input
             className="h-9 pl-9 pr-3 rounded-xl"
             placeholder={`搜索${title}...`}
+            aria-label={`搜索${title}`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -330,8 +338,12 @@ export function ResourceBrowseView({ projectType, canInstall, scrollRef }: Resou
                 <Loader2 className="w-4 h-4 animate-spin" />
                 加载更多...
               </span>
-            ) : !hasMore && searchResults.length > 0 ? (
-              <span>已经到底啦</span>
+            ) : hasMore ? (
+              <Button size="sm" variant="secondary" onPress={loadMore}>
+                加载更多
+              </Button>
+            ) : searchResults.length > 0 ? (
+              <span>已显示全部结果</span>
             ) : null}
           </div>
         </>

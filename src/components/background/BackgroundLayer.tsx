@@ -8,6 +8,7 @@ import { DEFAULT_BG } from "@/lib/mode";
 import { resourceRegistry } from "@/resources/registry";
 import { estimateDataUrlBytes } from "@/resources/image";
 import { createRendererLogger } from "@/lib/logger";
+import GradientASCII from "@/components/silk/gascll";
 
 const log = createRendererLogger("BackgroundLayer");
 
@@ -316,6 +317,16 @@ export function BackgroundLayer() {
               aria-hidden
             />
           ) : null
+        ) : type === "ascii" ? (
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+            <GradientASCII
+              colors={["#1e3fd8", "#f6f8ff", "#a5d8ff", "#38bdf8"]}
+              shape="horizon"
+              characters=" .·•●"
+              cellSize={18}
+              density={0.8}
+            />
+          </div>
         ) : isImageMode ? (
           <>
             {showPrevious && previous && <div style={imageLayerStyle(previous)} />}

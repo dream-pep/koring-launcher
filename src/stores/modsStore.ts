@@ -111,7 +111,7 @@ export const useModsStore = create<ModsState>((set, get) => ({
   },
 
   getVersions: async (projectId, gameVersion?, loader?, source = "modrinth") => {
-    set({ loading: true, error: null });
+    set({ loading: true, error: null, modVersions: [] });
     try {
       const versions = await getModVersions(projectId, gameVersion, loader, source);
       set({ modVersions: versions, loading: false });

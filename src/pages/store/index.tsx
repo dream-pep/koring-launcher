@@ -12,42 +12,77 @@ import { useState } from "react";
 import { Box, CalendarHeart, Package, Puzzle } from "lucide-react";
 import { PageShell, type PageShellGroup } from "@/components/page-shell";
 import { TodayView } from "./TodayView";
+import { GameVersionView } from "./GameVersionView";
+import { ResourceBrowseView } from "./ResourceBrowseView";
 
 const iconCls = "w-[18px] h-[18px] shrink-0";
 
-/**
- * 资源页侧边栏。
- *
- * 结构：Today / 原版游戏（无分组）+ 社区资源分组（Mod 模组 / 整合包）。
- * 内容区暂时留空（PageShellItem 不传 content），后续再逐个接入。
- */
-const STORE_GROUPS: PageShellGroup[] = [
-  {
-    items: [
-      {
-        key: "today",
-        label: "Today",
-        icon: <CalendarHeart className={iconCls} />,
-        content: <TodayView />,
-      },
-      { key: "vanilla", label: "原版游戏", icon: <Box className={iconCls} /> },
-    ],
-  },
-  {
-    title: "社区资源",
-    items: [
-      { key: "mod", label: "Mod 模组", icon: <Puzzle className={iconCls} /> },
-      { key: "modpack", label: "整合包", icon: <Package className={iconCls} /> },
-    ],
-  },
-];
+type StoreSection = "today" | "vanilla" | "mod" | "modpack";
 
 export function Store() {
   const [section, setSection] = useState("today");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchRequestId, setSearchRequestId] = useState(0);
+
+  const handleSearch = (query: string, target: Exclude<StoreSection, "today">) => {
+    setSearchQuery(query);
+    setSearchRequestId((current) => current + 1);
+    setSection(target);
+  };
+
+  const storeGroups: PageShellGroup[] = [
+    {
+      items: [
+        {
+          key: "today",
+          label: "发现",
+          icon: <CalendarHeart className={iconCls} />,
+          content: <TodayView onSearch={handleSearch} />,
+        },
+        {
+          key: "vanilla",
+          label: "游戏版本",
+          icon: <Box className={iconCls} />,
+          content: <GameVersionView initialQuery={searchQuery} searchRequestId={searchRequestId} />,
+        },
+      ],
+    },
+    {
+      title: "社区资源",
+      items: [
+        {
+          key: "mod",
+          label: "Mod 模组",
+          icon: <Puzzle className={iconCls} />,
+          content: (
+            <ResourceBrowseView
+              projectType="mod"
+              canInstall
+              initialQuery={searchQuery}
+              searchRequestId={searchRequestId}
+            />
+          ),
+        },
+        {
+          key: "modpack",
+          label: "整合包",
+          icon: <Package className={iconCls} />,
+          content: (
+            <ResourceBrowseView
+              projectType="modpack"
+              canInstall={false}
+              initialQuery={searchQuery}
+              searchRequestId={searchRequestId}
+            />
+          ),
+        },
+      ],
+    },
+  ];
 
   return (
     <PageShell
-      groups={STORE_GROUPS}
+      groups={storeGroups}
       value={section}
       onValueChange={setSection}
       navLabel="资源导航"

@@ -16,6 +16,7 @@ import type { ModSearchResult, ModVersionResult } from "@/api/mods";
 import { useModsStore } from "@/stores/modsStore";
 import { useInstanceStore } from "@/stores/instanceStore";
 import { useConfigStore } from "@/stores/configStore";
+import { useTaskStore } from "@/stores/taskStore";
 import { Modal } from "@/components/ui/modal";
 
 interface ModInstallDialogProps {
@@ -26,9 +27,15 @@ interface ModInstallDialogProps {
 }
 
 export function ModInstallDialog({ mod, gameVersion, loader, onClose }: ModInstallDialogProps) {
-  const { modVersions, getVersions, install, installing, clearError } = useModsStore();
-  const { instances, fetchInstances } = useInstanceStore();
+  const { modVersions, getVersions, loading, error, clearError } = useModsStore();
+  const {
+    instances,
+    fetchInstances,
+    loading: instancesLoading,
+    error: instancesError,
+  } = useInstanceStore();
   const gameDir = useConfigStore((s) => s.config.game.gameDir);
+  const addSidecarTask = useTaskStore((s) => s.addSidecarTask);
 
   // 关闭时父组件立刻把 mod 置 null，这里保留最后一份数据，让退场动画期间内容不消失
   const [displayMod, setDisplayMod] = useState(mod);
@@ -39,10 +46,12 @@ export function ModInstallDialog({ mod, gameVersion, loader, onClose }: ModInsta
 
   const [selectedVersion, setSelectedVersion] = useState<ModVersionResult | null>(null);
   const [selectedInstance, setSelectedInstance] = useState<string>("");
+  const [queueing, setQueueing] = useState(false);
 
   useEffect(() => {
     if (!mod) return;
     setSelectedVersion(null);
+    setQueueing(false);
     clearError();
     getVersions(mod.id, gameVersion, loader, mod.source);
   }, [mod, gameVersion, loader, getVersions, clearError]);
@@ -75,16 +84,29 @@ export function ModInstallDialog({ mod, gameVersion, loader, onClose }: ModInsta
 
   if (!activeMod) return null;
 
-  const handleInstall = async () => {
+  const handleInstall = () => {
     if (!selectedVersion) { toast.warning("请先选择一个 Mod 版本"); return; }
     if (!selectedInstance) { toast.warning("请先选择一个目标实例"); return; }
     const target = instances.find((i) => i.name === selectedInstance);
     if (!target) { toast.warning("目标实例不存在"); return; }
 
-    await install(activeMod.id, selectedVersion.id, target.path, activeMod.source);
-    const { error } = useModsStore.getState();
-    if (error) { toast.error(`安装失败: ${error}`); clearError(); }
-    else { toast.success(`「${activeMod.name}」已安装到 ${target.config.description || target.name}`); onClose(); }
+    setQueueing(true);
+    addSidecarTask({
+      type: "install",
+      title: `安装 Mod：${activeMod.name}`,
+      description: `${selectedVersion.versionNumber || selectedVersion.name} → ${target.config.description || target.name}`,
+      executorName: "install-mod",
+      pauseSupported: false,
+      params: {
+        projectId: activeMod.id,
+        versionId: selectedVersion.id,
+        gamePath: target.path,
+        source: activeMod.source,
+      },
+    });
+    toast.success("安装任务已加入队列，可在任务面板查看进度");
+    setQueueing(false);
+    onClose();
   };
 
   return (
@@ -114,8 +136,24 @@ export function ModInstallDialog({ mod, gameVersion, loader, onClose }: ModInsta
         <div className="px-6 py-5 space-y-5 max-h-[55vh] overflow-y-auto scroll-area">
           <div>
             <p className="text-sm font-medium text-foreground mb-2.5">选择版本</p>
-            {modVersions.length === 0 ? (
-              <div className="flex items-center justify-center py-8 text-muted-foreground/60 text-sm">正在加载版本列表...</div>
+            {loading ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground/70 text-sm">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                正在加载兼容版本…
+              </div>
+            ) : error ? (
+              <div className="flex flex-col items-center gap-2 py-6 text-center">
+                <p className="text-sm text-destructive" role="alert">版本列表加载失败：{error}</p>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => mod && getVersions(mod.id, gameVersion, loader, mod.source)}
+                >
+                  重试
+                </Button>
+              </div>
+            ) : modVersions.length === 0 ? (
+              <div className="flex items-center justify-center py-8 text-muted-foreground/60 text-sm">此资源暂无可用版本</div>
             ) : visibleVersions.length === 0 ? (
               <div className="py-6 text-center text-[13px] text-muted-foreground">没有匹配的版本</div>
             ) : (
@@ -138,7 +176,20 @@ export function ModInstallDialog({ mod, gameVersion, loader, onClose }: ModInsta
           </div>
           <div>
             <p className="text-sm font-medium text-foreground mb-2.5">安装到实例</p>
-            {instances.length === 0 ? (
+            {instancesError && (
+              <div className="mb-2 flex items-center justify-between gap-3 rounded-lg bg-destructive/5 px-3 py-2 text-xs text-destructive" role="alert">
+                <span>实例列表加载失败：{instancesError}</span>
+                <Button size="sm" variant="ghost" onPress={() => fetchInstances(gameDir)}>
+                  重试
+                </Button>
+              </div>
+            )}
+            {instancesLoading && instances.length === 0 ? (
+              <div className="flex items-center justify-center gap-2 py-6 text-muted-foreground/60 text-[13px]">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                正在加载实例…
+              </div>
+            ) : instances.length === 0 ? (
               <div className="flex items-center justify-center gap-2 py-6 text-muted-foreground/60 text-[13px]"><FolderOpen className="w-4 h-4" />暂无实例</div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -160,9 +211,9 @@ export function ModInstallDialog({ mod, gameVersion, loader, onClose }: ModInsta
           <p className="text-[12px] text-muted-foreground/70">{selectedVersion?.files[0]?.filename ? `文件: ${selectedVersion.files[0].filename}` : "选择版本后点击安装"}</p>
           <div className="flex items-center gap-2">
             <Button variant="ghost" onPress={onClose}>取消</Button>
-            <Button onPress={handleInstall} isDisabled={installing || !selectedVersion || !selectedInstance}>
-              {installing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-              {installing ? "安装中..." : "安装"}
+            <Button onPress={handleInstall} isDisabled={queueing || !selectedVersion || !selectedInstance || loading || Boolean(error)}>
+              {queueing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              加入安装队列
             </Button>
           </div>
         </div>

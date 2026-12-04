@@ -29,6 +29,7 @@ const BACKGROUND_MODE_OPTIONS = [
   { value: "image", label: "图片", desc: "单张背景图片" },
   { value: "slideshow", label: "多个图片", desc: "添加多张照片并按间隔自动切换" },
   { value: "video", label: "视频", desc: "无声音循环播放的视频背景" },
+  { value: "ascii", label: "Koring ASCLL", desc: "动态 ASCII 字符渐变背景" },
 ];
 
 /** 把配置里的路径解析为可显示的资源引用（koring-res://） */
@@ -62,7 +63,8 @@ export function ThemeBgSetting() {
   } = useBackgroundStore();
 
   /** 当前背景模式（旧版纯色配置按图片模式展示） */
-  const mode: "image" | "slideshow" | "video" = type === "slideshow" ? "slideshow" : type === "video" ? "video" : "image";
+  const mode: "image" | "slideshow" | "video" | "ascii" =
+    type === "slideshow" || type === "video" || type === "ascii" ? type : "image";
 
   // 单图预览：配置文件里存的是文件路径 → 主进程解析为 koring-res:// 引用再显示
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -113,7 +115,7 @@ export function ThemeBgSetting() {
   );
 
   const handleModeChange = (value: string) => {
-    if (value === "image" || value === "slideshow" || value === "video") {
+    if (value === "image" || value === "slideshow" || value === "video" || value === "ascii") {
       log.info(`切换背景模式 → ${value}`);
       setMode(value as BackgroundMode);
     }
@@ -201,7 +203,7 @@ export function ThemeBgSetting() {
             <SettingCard>
               <SettingSelect
                 label="背景模式"
-                desc="图片：单张背景；多个图片：自动轮播；视频：无声音循环播放"
+                desc="图片：单张背景；多个图片：自动轮播；视频：无声音循环播放；Koring ASCLL：动态字符背景"
                 value={mode}
                 options={modeOptions}
                 onChange={handleModeChange}

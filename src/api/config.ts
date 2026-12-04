@@ -22,8 +22,8 @@ export interface KoringDeviceConfig {
   enabled: boolean;
 }
 
-/** 背景呈现方式：单图 / 多图轮播 / 静音视频（color 为旧版纯色背景，继续兼容） */
-export type BackgroundMode = "image" | "slideshow" | "video" | "color";
+/** 背景呈现方式：单图 / 多图轮播 / 静音视频 / ASCII 动态背景（color 为旧版纯色背景，继续兼容） */
+export type BackgroundMode = "image" | "slideshow" | "video" | "ascii" | "color";
 
 export interface BackgroundConfig {
   bgType: BackgroundMode;

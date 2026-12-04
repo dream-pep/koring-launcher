@@ -57,27 +57,46 @@ const GROUPS: { group: VersionGroup; label: string; icon: React.ReactNode }[] = 
   { group: "aprilfool", label: "愚人节版", icon: <RotateCcw className="w-4 h-4" /> },
 ];
 
-export function GameVersionView() {
+export function GameVersionView({
+  initialQuery = "",
+  searchRequestId = 0,
+}: {
+  initialQuery?: string;
+  searchRequestId?: number;
+}) {
   // 版本清单几乎不变，直接用上次的结果做初始值，回来时不再转圈
   const cached = peek<VersionListResult>(versionManifestCacheKey(), CACHE_TTL.long);
   const [data, setData] = useState<VersionListResult | null>(() => cached ?? null);
   const [loading, setLoading] = useState(() => cached === undefined);
-  const [query, setQuery] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
+  const [query, setQuery] = useState(initialQuery);
   const [installVersion, setInstallVersion] = useState<string | null>(null);
 
   // 折叠面板展开状态（默认展开正式版，可多选）
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set(["release"]));
 
+  useEffect(() => {
+    setQuery(initialQuery);
+  }, [initialQuery, searchRequestId]);
+
   // 加载版本清单
   useEffect(() => {
     let cancelled = false;
     setLoading(peek<VersionListResult>(versionManifestCacheKey(), CACHE_TTL.long) === undefined);
+    setError(null);
     getMinecraftVersionList()
-      .then((result) => { if (!cancelled) setData(result); })
-      .catch(() => {})
+      .then((result) => {
+        if (!cancelled) setData(result);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        }
+      })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [retryToken]);
 
   // 分组
   const { latestRelease, latestSnapshot, releaseVersions, snapshotVersions, aprilFoolVersions, allFiltered } = useMemo(() => {
@@ -99,10 +118,15 @@ export function GameVersionView() {
     const seen = new Set<string>();
     const all: VersionEntry[] = [];
     const add = (arr: VersionEntry[]) => { for (const v of arr) { if (!seen.has(v.id)) { seen.add(v.id); all.push(v); } } };
-    add([latestRel, latestSnap].filter(Boolean) as VersionEntry[]);
+    add(
+      [latestRel, latestSnap].filter(
+        (version): version is VersionEntry => Boolean(version && filtered.includes(version)),
+      ),
+    );
     add(releases);
     const restSnapshots = snapshots.filter((s) => s.id !== latest.snapshot);
     add(restSnapshots);
+    add(aprilFools);
 
     return {
       latestRelease: latestRel,
@@ -123,6 +147,10 @@ export function GameVersionView() {
 
   return (
     <div className="min-h-full setting-page-enter">
+      <div role="note" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
+        该页面UI用于测试功能是否有效，不是最终设计
+      </div>
+
       {/* 顶部搜索框（无标题） */}
       <div className="relative w-full mb-5">
         <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-muted-foreground/50 z-10 pointer-events-none" />
@@ -130,10 +158,20 @@ export function GameVersionView() {
           fullWidth
           className="h-10 pl-10 pr-4 rounded-xl w-full"
           placeholder="搜索 Minecraft 版本..."
+          aria-label="搜索 Minecraft 版本"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
+
+      {error && (
+        <div className="mb-4 flex items-center gap-3 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
+          <span className="min-w-0 flex-1">版本列表加载失败：{error}</span>
+          <Button size="sm" variant="ghost" onPress={() => setRetryToken((value) => value + 1)}>
+            重试
+          </Button>
+        </div>
+      )}
 
       {loading ? (
         <div className="flex flex-col gap-3">

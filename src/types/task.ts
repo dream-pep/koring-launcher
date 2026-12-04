@@ -37,6 +37,11 @@ export interface Task {
   type: TaskType;
   title: string;
   description?: string;
+  /** @xmcl/task 执行器信息，用于失败任务原参数重试 */
+  executorName?: string;
+  params?: Record<string, unknown>;
+  /** 部分下载任务支持取消但不支持暂停 */
+  pauseSupported?: boolean;
   status: TaskStatus;
   progress?: TaskProgress;
   logs: TaskLog[];
@@ -76,6 +81,8 @@ export interface XmclTaskDef {
   executorName: string;
   /** Params passed to the @xmcl/task executor */
   params?: Record<string, unknown>;
+  /** Defaults to true; set false when pausing would restart or corrupt the operation */
+  pauseSupported?: boolean;
 }
 
 /** Events emitted by main process @xmcl/task execution */

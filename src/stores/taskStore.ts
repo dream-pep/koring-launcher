@@ -221,6 +221,9 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       type: def.type,
       title: def.title,
       description: def.description,
+      executorName: def.executorName,
+      params: def.params,
+      pauseSupported: def.pauseSupported,
       status: "pending",
       logs: [],
       createdAt: Date.now(),
@@ -319,7 +322,12 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     const { tasks } = get();
     const task = tasks.find((t) => t.id === id);
     // 仅允许暂停运行中的 IPC 任务（本地任务不支持暂停）
-    if (task && task.status === "running" && !get().abortControllers.has(id)) {
+    if (
+      task &&
+      task.status === "running" &&
+      task.pauseSupported !== false &&
+      !get().abortControllers.has(id)
+    ) {
       ipcInvoke("task:pause", { taskId: id }).catch(() => {});
     }
   },
@@ -410,8 +418,8 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         type: original.type,
         title: original.title,
         description: original.description,
-        executorName: "sleep",
-        params: {},
+        executorName: original.executorName ?? "sleep",
+        params: original.params ?? {},
       }).catch((err) => {
         set((state) => ({
           tasks: state.tasks.map((t) =>

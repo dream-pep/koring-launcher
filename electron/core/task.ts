@@ -30,9 +30,11 @@ import { getConfig } from '../config';
 import {
   createInstance,
   updateInstance,
+  resolveInstanceDataDir,
   type InstanceRuntime,
 } from './instance';
 import { resolveGamePath } from './paths';
+import { installMod } from './modrinth';
 
 // 任务执行钩子：主进程用它向渲染进程广播日志
 export interface TaskHooks {
@@ -55,6 +57,13 @@ export interface SimTaskParams {
   total?: number;
   threads?: number;
   steps?: number;
+}
+
+interface ModInstallTaskParams {
+  projectId: string;
+  versionId?: string;
+  gamePath: string;
+  source: 'modrinth' | 'curseforge';
 }
 
 // 执行器工厂：根据参数与钩子创建 @xmcl/task 任务
@@ -185,6 +194,68 @@ class InstallSimTask extends SimTask {
   }
 }
 
+class ModInstallTask extends AbortableTask<Awaited<ReturnType<typeof installMod>>> {
+  private controller: AbortController | undefined;
+  private abortRequested = false;
+
+  constructor(
+    private readonly rawParams: Record<string, unknown>,
+    private readonly hooks: TaskHooks,
+  ) {
+    super();
+  }
+
+  protected async process(): Promise<Awaited<ReturnType<typeof installMod>>> {
+    if (this.isCancelled) throw new CancelledError();
+    const { projectId, versionId, gamePath, source } = this.rawParams;
+    if (
+      typeof projectId !== 'string' ||
+      typeof gamePath !== 'string' ||
+      (source !== 'modrinth' && source !== 'curseforge') ||
+      (versionId !== undefined && typeof versionId !== 'string')
+    ) {
+      throw new Error('Invalid Mod installation task parameters');
+    }
+
+    this.abortRequested = false;
+    this._progress = 0;
+    this._total = 0;
+    const controller = new AbortController();
+    this.controller = controller;
+    this.hooks.log('info', '正在准备 Mod 文件…');
+
+    try {
+      const result = await installMod(
+        projectId,
+        versionId,
+        resolveInstanceDataDir(gamePath),
+        source,
+        {
+          signal: controller.signal,
+          onProgress: (current, total) => {
+            if (total > 0) this._total = total;
+            const increment = current - this._progress;
+            if (increment > 0) this.update(increment);
+          },
+        },
+      );
+      this.hooks.log('info', `已安装文件：${result.filename}`);
+      return result;
+    } finally {
+      if (this.controller === controller) this.controller = undefined;
+    }
+  }
+
+  protected abort(): void {
+    this.abortRequested = true;
+    this.controller?.abort();
+  }
+
+  protected isAbortedError(error: unknown): boolean {
+    return this.abortRequested || error instanceof CancelledError;
+  }
+}
+
 // 注册模拟执行器
 executorRegistry.set('sleep', (raw, hooks) => {
   const p = raw as unknown as SimTaskParams;
@@ -200,6 +271,10 @@ executorRegistry.set('install-sim', (raw, hooks) => {
   const p = raw as unknown as SimTaskParams;
   return new InstallSimTask(p.steps ?? 10, hooks);
 });
+
+executorRegistry.set('install-mod', (raw, hooks) =>
+  new ModInstallTask(raw, hooks).setName('mods.install'),
+);
 
 // ==================== 真实执行器（实例安装）====================
 
@@ -315,6 +390,7 @@ export function createXmclTask(
 
 // 将 @xmcl/task 的 path 映射为前端展示的阶段文案
 const STAGE_MAP: [RegExp, string][] = [
+  [/^mods\.install/, '下载 Mod'],
   [/^install\.create/, '创建实例'],
   [/^install\.minecraft/, '下载 Minecraft'],
   [/^install\.forge/, '安装 Forge'],

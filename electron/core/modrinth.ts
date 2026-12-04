@@ -1,6 +1,8 @@
 import electron from 'electron';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { finished } from 'node:stream/promises';
 
 const { net } = electron;
 
@@ -319,7 +321,11 @@ export async function installMod(
   projectId: string,
   versionId: string | undefined,
   gamePath: string,
-  source: 'modrinth' | 'curseforge' = 'modrinth'
+  source: 'modrinth' | 'curseforge' = 'modrinth',
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (current: number, total: number) => void;
+  } = {}
 ): Promise<{ projectId: string; versionId: string; filename: string; path: string }> {
   const versions = await getModVersions(projectId, undefined, undefined, source);
   const targetVersion = versionId
@@ -331,23 +337,72 @@ export async function installMod(
   const primaryFile = targetVersion.files.find((f) => f.primary) || targetVersion.files[0];
   if (!primaryFile) throw new Error('No file found');
 
-  // Download the mod file
-  const modsDir = path.join(gamePath, 'mods');
-  if (!fs.existsSync(modsDir)) {
-    fs.mkdirSync(modsDir, { recursive: true });
+  const filename = path.basename(primaryFile.filename);
+  if (!filename || filename !== primaryFile.filename || filename === '.' || filename === '..') {
+    throw new Error('Mod file has an invalid filename');
   }
 
-  const filePath = path.join(modsDir, primaryFile.filename);
-  const response = await net.fetch(primaryFile.url);
+  const modsDir = path.join(gamePath, 'mods');
+  fs.mkdirSync(modsDir, { recursive: true });
+
+  const filePath = path.join(modsDir, filename);
+  const tempPath = path.join(modsDir, `.${filename}.${process.pid}.${randomUUID()}.part`);
+  const response = await net.fetch(primaryFile.url, { signal: options.signal });
   if (!response.ok) throw new Error(`Download failed: ${response.status}`);
 
-  const buffer = Buffer.from(await response.arrayBuffer());
-  fs.writeFileSync(filePath, buffer);
+  const total = Number(response.headers.get('content-length')) || primaryFile.size;
+  const output = fs.createWriteStream(tempPath, { flags: 'wx' });
+  const outputError = new Promise<never>((_resolve, reject) => {
+    output.once('error', reject);
+  });
+  void outputError.catch(() => {});
+  const writeChunk = (chunk: Buffer) =>
+    Promise.race([
+      new Promise<void>((resolve, reject) => {
+        output.write(chunk, (error) => (error ? reject(error) : resolve()));
+      }),
+      outputError,
+    ]);
+
+  let downloaded = 0;
+  try {
+    if (response.body) {
+      const reader = response.body.getReader();
+      try {
+        while (true) {
+          if (options.signal?.aborted) throw new Error('Mod download cancelled');
+          const { done, value } = await reader.read();
+          if (done) break;
+          const chunk = Buffer.from(value);
+          await writeChunk(chunk);
+          downloaded += chunk.length;
+          options.onProgress?.(downloaded, total);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    } else {
+      const buffer = Buffer.from(await response.arrayBuffer());
+      await writeChunk(buffer);
+      downloaded = buffer.length;
+      options.onProgress?.(downloaded, total);
+    }
+
+    if (options.signal?.aborted) throw new Error('Mod download cancelled');
+    const outputFinished = finished(output);
+    output.end();
+    await Promise.race([outputFinished, outputError]);
+    fs.renameSync(tempPath, filePath);
+  } catch (error) {
+    output.destroy();
+    fs.rmSync(tempPath, { force: true });
+    throw error;
+  }
 
   return {
     projectId,
     versionId: targetVersion.id,
-    filename: primaryFile.filename,
+    filename,
     path: filePath,
   };
 }

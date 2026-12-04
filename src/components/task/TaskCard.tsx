@@ -153,7 +153,7 @@ export function TaskCard({ task, surface = "default" }: TaskCardProps) {
 
           {/* Actions */}
           <div className="flex items-center gap-1 shrink-0">
-            {isRunning && (
+            {isRunning && task.pauseSupported !== false && (
               <Button
                 variant="ghost"
                 size="icon-sm"

@@ -47,8 +47,8 @@ export interface KoringDeviceConfig {
   enabled: boolean;
 }
 
-/** 背景呈现方式：单图 / 多图轮播 / 静音视频（color 为旧版纯色背景，继续兼容） */
-export type BackgroundMode = 'image' | 'slideshow' | 'video' | 'color';
+/** 背景呈现方式：单图 / 多图轮播 / 静音视频 / ASCII 动态背景（color 为旧版纯色背景，继续兼容） */
+export type BackgroundMode = 'image' | 'slideshow' | 'video' | 'ascii' | 'color';
 
 export interface BackgroundConfig {
   bgType: BackgroundMode;
@@ -347,7 +347,7 @@ function migrate(config: AppConfig): AppConfig {
 
   // 背景配置：补齐新增字段并兜底非法值（旧配置没有这些键时 mergeDeep 已补默认值）
   const bg = config.background;
-  const validModes: BackgroundMode[] = ['image', 'slideshow', 'video', 'color'];
+  const validModes: BackgroundMode[] = ['image', 'slideshow', 'video', 'ascii', 'color'];
   if (!validModes.includes(bg.bgType)) bg.bgType = 'image';
   bg.images = Array.isArray(bg.images)
     ? [...new Set(bg.images.filter((v): v is string => typeof v === 'string' && v.trim().length > 0))]
