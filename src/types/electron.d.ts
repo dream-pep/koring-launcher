@@ -83,9 +83,9 @@ interface ElectronAPI {
 
   // Koring Account 启动器 API（主进程发起；见 electron/core/launcher-api.ts）
   launcherEnvInfo: () => Promise<unknown>;
-  launcherDeviceCheck: () => Promise<unknown>;
+  launcherDeviceCheck: (options?: { verifyStatus?: boolean }) => Promise<unknown>;
   launcherVersionPolicy: (version?: string) => Promise<unknown>;
-  launcherStartupCheck: (force?: boolean) => Promise<unknown>;
+  launcherStartupCheck: (force?: boolean, verifyStatus?: boolean) => Promise<unknown>;
   launcherDeviceUuid: () => Promise<unknown>;
   launcherDeviceStatus: () => Promise<unknown>;
   launcherDeviceReport: () => Promise<unknown>;

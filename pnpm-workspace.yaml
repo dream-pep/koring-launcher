@@ -22,3 +22,11 @@ allowBuilds:
   electron: true
   esbuild: true
   webgpu: false
+
+# supportedArchitectures：同 OS 下同时安装 x64 与 arm64 的平台二进制（esbuild / rollup 等）
+# 原因：Windows on ARM 上 pnpm.exe 可能是 x64 版本（userAgent=win32 x64），而 node 是 arm64；
+# 仅按 pnpm 自身架构安装可选依赖会导致 esbuild 找不到 @esbuild/win32-arm64 而 postinstall 失败。
+supportedArchitectures:
+  cpu:
+    - x64
+    - arm64

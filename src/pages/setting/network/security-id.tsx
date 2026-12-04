@@ -20,7 +20,7 @@ export function SecurityIdSetting() {
 
   return (
     <div>
-      <PageHeader title="KoringDevice 服务" desc="基于 KoringDevice 服务的认证与设备识别" />
+      <PageHeader title="第三方认证" desc="使用自定义认证服务器替代 Microsoft 认证（适用于离线服务器）" />
 
       <div className="space-y-6">
         <div>

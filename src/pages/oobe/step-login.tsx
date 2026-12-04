@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useRouteStore } from "@/stores/routeStore";
 import { useKoringAuthStore } from "@/stores/koringAuthStore";
+import { useKoringDeviceEnabled } from "@/lib/koring-device";
+import { KoringDeviceRequired } from "@/components/KoringDeviceRequired";
 import { OobeLayout } from "./layout";
 import { KoringLogin } from "@/components/KoringLogin";
 import { UserRound } from "lucide-react";
@@ -13,10 +15,23 @@ import { UserRound } from "lucide-react";
 export function OobeLogin() {
   const navigate = useRouteStore((s) => s.navigate);
   const user = useKoringAuthStore((s) => s.user);
+  const deviceEnabled = useKoringDeviceEnabled();
   const [stage, setStage] = useState<"ask" | "login">("ask");
   const [justLoggedIn, setJustLoggedIn] = useState(false);
 
   const finish = () => navigate("oobe/quickstart");
+
+  // 登录 Koring Account 依赖 KoringDevice 服务：关闭时不展示登录入口，只允许跳过。
+  if (!deviceEnabled) {
+    return (
+      <OobeLayout>
+        <KoringDeviceRequired
+          onContinue={finish}
+          continueLabel={user ? "先跳过，继续" : "先不登录，继续"}
+        />
+      </OobeLayout>
+    );
+  }
 
   if (stage === "ask") {
     return (

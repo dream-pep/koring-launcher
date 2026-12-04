@@ -12,6 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import electron from 'electron';
+import { readSecureJson, writeSecureJson } from './core/secure-store';
 const { app } = electron;
 
 // ==================== 旧版单账号结构（Koring 启动器账号复用）====================
@@ -37,21 +38,21 @@ export function authPath(): string {
 }
 
 export function readAuth(): AuthData {
-  const filePath = authPath();
-  if (!fs.existsSync(filePath)) {
+  const auth = readSecureJson<AuthData>(authPath());
+  if (!auth) {
     return { username: '', uuid: '', accessToken: '', refreshToken: '', xboxProfile: '' };
   }
-  try {
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    return JSON.parse(raw) as AuthData;
-  } catch {
-    return { username: '', uuid: '', accessToken: '', refreshToken: '', xboxProfile: '' };
-  }
+  return {
+    username: auth.username ?? '',
+    uuid: auth.uuid ?? '',
+    accessToken: auth.accessToken ?? '',
+    refreshToken: auth.refreshToken ?? '',
+    xboxProfile: auth.xboxProfile ?? '',
+  };
 }
 
 export function writeAuth(auth: AuthData): void {
-  const filePath = authPath();
-  fs.writeFileSync(filePath, JSON.stringify(auth, null, 2), 'utf-8');
+  writeSecureJson(authPath(), auth);
 }
 
 export function deleteAuth(): void {
@@ -97,6 +98,44 @@ export interface AuthStore {
 }
 
 /**
+ * 判断一份「旧版单账号数据」是不是 Koring Account 而不是游戏账户。
+ *
+ * Koring 登录历史上会把 OIDC 用户信息写进 koring-auth.json（username/uuid/xboxProfile），
+ * 其中 xboxProfile 是 `{ sub, name, username, email, picture }`；真正的微软 Xbox 档案是
+ * `{ gamertag, gamerscore, displayPicRaw }`。用这个差异避免把 Koring 数据迁移成伪微软账户。
+ */
+export function looksLikeKoringAuthData(auth: Partial<AuthData> | null | undefined): boolean {
+  if (!auth?.username || !auth.uuid) return false;
+  return looksLikeKoringProfile(auth.xboxProfile);
+}
+
+/** 判断游戏账户注册表里的某一条是否其实是 Koring Account（历史 bug 产生的伪微软账户） */
+export function looksLikeKoringAccount(account: AuthAccount): boolean {
+  if (account.type !== 'microsoft') return false;
+  return looksLikeKoringProfile(account.xboxProfile);
+}
+
+function looksLikeKoringProfile(raw?: string): boolean {
+  if (!raw) return false;
+  try {
+    const profile = JSON.parse(raw) as Record<string, unknown>;
+    if (!profile || typeof profile !== 'object') return false;
+    const hasSub = typeof profile.sub === 'string' && profile.sub.length > 0;
+    const hasKoringField =
+      typeof profile.email === 'string' ||
+      typeof profile.picture === 'string' ||
+      typeof profile.username === 'string';
+    const hasXboxField =
+      typeof profile.gamertag === 'string' ||
+      typeof profile.gamerscore === 'string' ||
+      typeof profile.displayPicRaw === 'string';
+    return hasSub && hasKoringField && !hasXboxField;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 游戏账号注册表文件路径：
  * - 打包后 → userData/koring-accounts.json
  * - 开发模式 → 项目根目录/koring-accounts.json
@@ -120,26 +159,25 @@ function emptyStore(): AuthStore {
 export function readAuthStore(): AuthStore {
   const filePath = accountsPath();
 
-  // 已有注册表：直接读取并校正结构
+  // 已有注册表（加密信封或旧版裸 JSON）：直接读取并校正结构
   if (fs.existsSync(filePath)) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Partial<AuthStore>;
-      if (raw && Array.isArray(raw.accounts)) {
-        return {
-          version: 2,
-          activeAccountId: raw.activeAccountId ?? (raw.accounts[0]?.id ?? null),
-          accounts: raw.accounts as AuthAccount[],
-        };
-      }
-    } catch {
-      // 文件损坏则回退为空
+    const raw = readSecureJson<Partial<AuthStore>>(filePath);
+    if (raw && Array.isArray(raw.accounts)) {
+      return {
+        version: 2,
+        activeAccountId: raw.activeAccountId ?? (raw.accounts[0]?.id ?? null),
+        accounts: raw.accounts as AuthAccount[],
+      };
     }
+    // 文件损坏时 readSecureJson 已备份并返回 null → 回退为空
     return emptyStore();
   }
 
-  // 旧文件迁移：koring-auth.json 中存在游戏账号数据时迁移一条
+  // 旧文件迁移：koring-auth.json 中存在**游戏账号**数据时迁移一条。
+  // Koring Account 历史数据也写在这里，必须先用 looksLikeKoringAuthData 排除，
+  // 否则会在游戏账户列表里出现一个伪造的微软正版账户。
   const legacy = readAuth();
-  if (legacy.username && legacy.uuid) {
+  if (legacy.username && legacy.uuid && !looksLikeKoringAuthData(legacy)) {
     const now = Date.now();
     const account: AuthAccount = {
       id: crypto.randomUUID(),
@@ -161,9 +199,9 @@ export function readAuthStore(): AuthStore {
   return emptyStore();
 }
 
-// 写入多账号注册表
+// 写入多账号注册表（加密落盘；旧版明文会在 account-migration 中重写）
 export function writeAuthStore(store: AuthStore): void {
-  fs.writeFileSync(accountsPath(), JSON.stringify(store, null, 2), 'utf-8');
+  writeSecureJson(accountsPath(), store);
 }
 
 /**

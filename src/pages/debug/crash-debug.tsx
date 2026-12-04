@@ -50,7 +50,7 @@ export function CrashDebug() {
     openDialog({
       title: "强还原配置",
       description:
-        "确定要执行强还原配置吗？这将删除 Koring.yml、koring-auth.json 和背景缓存，但不会影响实例。",
+        "确定要执行强还原配置吗？这将删除 Koring.yml 和背景缓存，但不会影响实例与账户数据。",
       confirmLabel: "强还原",
       onConfirm: () => {
         void handleFactoryReset();
@@ -150,7 +150,7 @@ export function CrashDebug() {
           <GlassCard>
             <SettingRow
               label="还原配置与缓存"
-              desc="删除 Koring.yml、koring-auth.json 和背景缓存，不会影响实例数据。"
+              desc="删除 Koring.yml 和背景缓存，不会影响实例与账户数据。"
             >
               <Button
                 variant="destructive"

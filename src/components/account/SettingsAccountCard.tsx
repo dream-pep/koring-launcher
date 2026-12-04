@@ -3,6 +3,7 @@ import { ChevronRight, Loader2, LogIn } from "lucide-react";
 import { AccountAvatar } from "./AccountAvatar";
 import { useKoringAuthStore } from "@/stores/koringAuthStore";
 import { useRouteStore } from "@/stores/routeStore";
+import { useKoringDeviceEnabled } from "@/lib/koring-device";
 
 /**
  * 设置页侧边栏顶部的 Koring 账户卡片（与 Minecraft 账户无关）。
@@ -15,6 +16,7 @@ export function SettingsAccountCard({ onOpenAccount }: { onOpenAccount?: () => v
   const loading = useKoringAuthStore((s) => s.loading);
   const initFromDisk = useKoringAuthStore((s) => s.initFromDisk);
   const navigate = useRouteStore((s) => s.navigate);
+  const deviceEnabled = useKoringDeviceEnabled();
 
   // 启动时 App 已调用过一次；这里兜底：未登录且不在加载中时再读一次本地凭证
   useEffect(() => {
@@ -52,7 +54,7 @@ export function SettingsAccountCard({ onOpenAccount }: { onOpenAccount?: () => v
             登录 Koring Account
           </span>
           <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground/70">
-            点击查看账户信息
+            {deviceEnabled ? "点击查看账户信息" : "需先开启 KoringDevice 服务"}
           </span>
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-foreground/25" />

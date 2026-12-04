@@ -14,6 +14,7 @@ import {
   type NetworkConfig,
   type UiConfig,
   type ActivationConfig,
+  type KoringDeviceConfig,
   type InstanceMeta,
 } from "@/api/config";
 import { DEFAULT_BG } from "@/lib/mode";
@@ -36,6 +37,8 @@ interface ConfigState {
   setApp: (patch: Partial<AppInfoConfig>) => void;
   setTheme: (patch: Partial<ThemeConfig>) => void;
   setA11y: (patch: Partial<A11yConfig>) => void;
+  /** KoringDevice 服务开关（异步：OOBE/设置页需要等主进程落盘后再决定下一步） */
+  setKoringDevice: (patch: Partial<KoringDeviceConfig>) => Promise<void>;
   setBackground: (patch: Partial<BackgroundConfig>) => void;
   setGame: (patch: Partial<GameConfig>) => void;
   setJava: (patch: Partial<JavaConfig>) => void;
@@ -57,6 +60,7 @@ const DEFAULT_CONFIG: AppConfig = {
   app: { language: "zh-CN" },
   theme: { darkMode: "auto", parallax: true },
   a11y: { reduceMotion: false, reduceTransparency: false, highContrast: false, contentBlurOpacity: 50 },
+  koringDevice: { enabled: true },
   background: { bgType: "image", image: DEFAULT_BG, images: [], video: "", intervalSec: 30, blur: 0, opacity: 100 },
   game: { gameDir: ".minecraft", resourceDir: "", isolation: "instance", gameDirs: [], gameDirOrder: [], selectedInstance: "", dirAliases: {} },
   java: {
@@ -132,6 +136,21 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
     const { config } = get();
     set({ config: { ...config, a11y: { ...config.a11y, ...patch } } });
     submit("a11y", patch);
+  },
+
+  // 异步版本：OOBE 步骤/设置开关需要确认主进程已应用新值，再决定是否发设备校验请求。
+  setKoringDevice: async (patch) => {
+    const { config } = get();
+    const previous = config.koringDevice;
+    set({ config: { ...config, koringDevice: { ...config.koringDevice, ...patch } } });
+    try {
+      const merged = await updateConfig("koringDevice", patch);
+      set({ config: merged, loaded: true });
+    } catch (e) {
+      // 主进程写入失败：回滚乐观更新，页面可据此提示
+      set({ config: { ...get().config, koringDevice: previous } });
+      throw e;
+    }
   },
 
   setBackground: (patch) => {

@@ -46,6 +46,7 @@ import { OobeDevice } from "./pages/oobe/step-device";
 import { OobeAgreement } from "./pages/oobe/step-agreement";
 import { OobeAgreementUser, OobeAgreementBeta } from "./pages/oobe/agreement-detail";
 import { OobeCheck } from "./pages/oobe/step-check";
+import { OobeKoringDevice } from "./pages/oobe/step-koring-device";
 import { OobeTheme } from "./pages/oobe/step-theme";
 import { OobeLogin } from "./pages/oobe/step-login";
 import { OobeWelcome } from "./pages/oobe/step-welcome";
@@ -92,6 +93,7 @@ const pageMap = {
   "oobe/agreement": OobeAgreement,
   "oobe/agreement-user": OobeAgreementUser,
   "oobe/agreement-beta": OobeAgreementBeta,
+  "oobe/koring-device": OobeKoringDevice,
   "oobe/check": OobeCheck,
   "oobe/theme": OobeTheme,
   "oobe/login": OobeLogin,

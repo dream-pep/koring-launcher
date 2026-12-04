@@ -20,6 +20,8 @@ type Phase = "checking" | "ok" | "blocked" | "upgrade" | "error";
 interface SideState {
   status: "checking" | "ok" | "error";
   message?: string;
+  /** ok 状态下的补充说明（如未校验黑名单） */
+  note?: string;
 }
 
 function channelLabel(channel: VersionPolicyResult["channel"]): string {
@@ -53,6 +55,7 @@ function StatusIndicator({ side }: { side: SideState }) {
 export function OobeCheck() {
   const navigate = useRouteStore((s) => s.navigate);
   const setActivation = useConfigStore((s) => s.setActivation);
+  const koringDeviceEnabled = useConfigStore((s) => s.config.koringDevice?.enabled !== false);
   const setupMode = useOobeSetupStore((s) => s.mode);
 
   const [phase, setPhase] = useState<Phase>("checking");
@@ -75,9 +78,9 @@ export function OobeCheck() {
     const env = await launcherEnvInfo().catch(() => null);
     if (env) setEnforced(env.enforced);
 
-    // 版本号与设备信息同时校验
+    // 版本号与设备信息同时校验；KoringDevice 服务关闭时设备侧只上报、不查 status
     const [deviceRes, policyRes] = await Promise.allSettled([
-      launcherDeviceCheck(),
+      launcherDeviceCheck({ verifyStatus: koringDeviceEnabled }),
       launcherVersionPolicy(VERSION),
     ]);
 
@@ -100,7 +103,12 @@ export function OobeCheck() {
       navigate("device-blocked");
       return;
     }
-    setDeviceSide({ status: "ok" });
+    setDeviceSide({
+      status: "ok",
+      note: koringDeviceEnabled
+        ? undefined
+        : "已上报设备信息；未校验拉黑状态（KoringDevice 服务未启用）",
+    });
     setActivation({ deviceOk: true, checkedAt: Date.now(), reason: "" });
 
     // ---- 版本策略 ----
@@ -150,7 +158,7 @@ export function OobeCheck() {
     });
     setPhase("ok");
     goNext();
-  }, [goNext, navigate, setActivation]);
+  }, [goNext, koringDeviceEnabled, navigate, setActivation]);
 
   useEffect(() => {
     void run();
@@ -207,12 +215,19 @@ export function OobeCheck() {
       <div className="w-full max-w-lg flex flex-col items-center gap-3 px-6">
         <div className="text-center space-y-1 mb-1">
           <h2 className="text-lg font-bold text-foreground">正在校验激活信息</h2>
-          <p className="text-xs text-muted-foreground">版本号与设备信息将同时校验，请稍候</p>
+          <p className="text-xs text-muted-foreground">
+            {koringDeviceEnabled
+              ? "版本号与设备信息将同时校验，请稍候"
+              : "仅校验版本号；设备信息仍会上报，但不校验拉黑状态"}
+          </p>
         </div>
 
         <SettingCard className="w-full animate-list-item-in">
           <div className="space-y-3">
-            <SettingRow label="设备信息" desc={deviceSide.status === "error" ? deviceSide.message || "校验失败" : undefined}>
+            <SettingRow
+              label="设备信息"
+              desc={deviceSide.status === "error" ? deviceSide.message || "校验失败" : deviceSide.note}
+            >
               <StatusIndicator side={deviceSide} />
             </SettingRow>
             <SettingRow

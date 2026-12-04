@@ -9,7 +9,7 @@
 | 状态管理 | Zustand |
 | Main Process | Electron + Node.js / TypeScript / @xmcl/* |
 | 配置存储 | YAML (js-yaml) |
-| 认证存储 | JSON 文件 (koring-auth.json) |
+| 认证存储 | Koring Account：加密 `koring-account.json`；游戏账户：加密 `koring-accounts.json`（旧 `koring-auth.json` 仅兼容读取） |
 | 包管理 | pnpm |
 | 目标平台 | Windows (x64) |
 
@@ -44,7 +44,7 @@ pnpm dev
 - 调试工具：`Ctrl+Shift+I` 打开 DevTools
 - ⚠️ **dev 下根目录运行时文件会触发整页重载**：Vite 监听到项目根内任何文件的 `change` 事件都会向页面发
   `full-reload`。主进程在未打包时把状态写在项目根（`Koring.yml`、`koring-auth.json`、
-  `koring-accounts.json`、`koring-crash.log`、`.minecraft/**`），必须在 `vite.config.ts` 的
+  `koring-account.json`、`koring-accounts.json`、`koring-crash.log`、`.minecraft/**`），必须在 `vite.config.ts` 的
   `server.watch.ignored` 里逐个忽略，否则「切换/添加游戏账户」「启动游戏」等操作会让界面闪回首页
   （多账号注册表 `koring-accounts.json` 就是漏加导致的典型案例）。新增根目录运行时文件时同步补进去。
 
@@ -134,7 +134,7 @@ koring-launcher/
 │   │   ├── themeStore.ts      # 主题 (委托 configStore)
 │   │   ├── a11yStore.ts       # 无障碍 (委托 configStore)
 │   │   ├── backgroundStore.ts # 背景 (委托 configStore)
-│   │   ├── authStore.ts       # 认证 (→ koring-auth.json)
+│   │   ├── authStore.ts       # 游戏账户 (→ 加密 koring-accounts.json)
 │   │   ├── routeStore.ts      # 路由 (历史栈)
 │   │   ├── taskStore.ts       # 任务队列 (localStorage)
 │   │   ├── instanceStore.ts   # 实例管理
@@ -166,7 +166,7 @@ koring-launcher/
 │   ├── main.ts                  # 主入口, 窗口管理, splash→main 过渡
 │   ├── preload.ts               # Context bridge (window.electronAPI)
 │   ├── config.ts                # YAML 配置管理 (稀疏保存)
-│   ├── auth.ts                  # 认证数据持久化 (JSON 文件)
+│   ├── auth.ts                  # 游戏账户持久化 (safeStorage 加密 JSON)
 │   ├── core/                    # @xmcl/* 集成
 │   │   ├── auth.ts              # Microsoft OAuth, Xbox Live, MC auth
 │   │   ├── installer.ts         # @xmcl/installer
@@ -225,7 +225,9 @@ koring-launcher/
 | 数据类型 | 存储位置 | 格式 | 说明 |
 |---------|---------|------|------|
 | 用户设置 | 打包：`app.getPath('userData')/Koring.yml`；开发：项目根 `Koring.yml` | YAML | 所有可配置项 |
-| 认证数据 | 打包：`userData/koring-auth.json`；开发：项目根 | JSON | token/xboxProfile |
+| 认证数据（Koring Account） | 打包：`userData/koring-account.json`；开发：项目根 | safeStorage 加密信封 | user/access/refresh/id token（仅主进程解密） |
+| 认证数据（游戏账户） | 打包：`userData/koring-accounts.json`；开发：项目根 | safeStorage 加密信封 | 离线/微软/LittleSkin 账户与 token |
+| 旧版认证 | `koring-auth.json` | 加密信封 / 旧裸 JSON | 仅启动迁移时读取；Koring 登录不再写入 |
 | 崩溃日志 | 打包：`userData/koring-crash.log`；开发：项目根 | JSONL | 崩溃记录，max 1000 行 |
 | 任务历史 | localStorage `koring-task-history` | JSON | 临时，max 50 |
 
@@ -245,13 +247,16 @@ koring-launcher/
 - 主进程内存缓存（`electron/config.ts` 的 `current`）是唯一权威；**渲染进程不直接写盘**。
 - 启动游戏（`launch:launch`）直接读内存 `getConfig()`，保证永远用最新配置，无磁盘竞争。
 - 退出时 `flushConfig()`（`window-all-closed`）强制写盘。
-- 认证（Koring 账户）同步进配置时同样走 `updateConfig({ koringUser })` / `deleteConfigKey('koringUser')`。
+- Koring Account 不再同步到 `Koring.yml`；独立加密文件 `koring-account.json` 由 `electron/core/koring-auth.ts` 管理，历史 `koringUser` 键在启动迁移时删除。
 
 ### Koring.yml 结构
 
 ```yaml
 version: 1
 oobe: true                # 首次启动引导完成标记
+
+koringDevice:
+  enabled: true           # false = 不再请求 /device/status/校验黑名单；report/notifications/心跳保留
 
 app:
   language: zh-CN         # zh-CN | en-US（语言包开发中，仅保存偏好 + <html lang>）
@@ -487,7 +492,7 @@ syncBackgroundFromConfig()
 
 ```ts
 user: AuthResult | null
-initFromFile()          // 从 koring-auth.json 加载
+initFromRegistry()      // 从加密 koring-accounts.json 加载（含旧文件迁移）
 loginOffline(username)  // 通过主进程 + 保存到文件
 logout()                // 清除文件
 ```

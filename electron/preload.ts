@@ -147,9 +147,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Koring Account 启动器 API（主进程发起：API KEY 与网络请求不下发到渲染层）
   launcherEnvInfo: () => ipcRenderer.invoke('launcher-api:env-info'),
-  launcherDeviceCheck: () => ipcRenderer.invoke('launcher-api:device-check'),
+  launcherDeviceCheck: (options?: { verifyStatus?: boolean }) =>
+    ipcRenderer.invoke('launcher-api:device-check', { verifyStatus: options?.verifyStatus }),
   launcherVersionPolicy: (version?: string) => ipcRenderer.invoke('launcher-api:version-policy', { version }),
-  launcherStartupCheck: (force = false) => ipcRenderer.invoke('launcher-api:startup-check', { force }),
+  launcherStartupCheck: (force = false, verifyStatus?: boolean) =>
+    ipcRenderer.invoke('launcher-api:startup-check', { force, verifyStatus }),
   launcherDeviceUuid: () => ipcRenderer.invoke('launcher-api:device-uuid'),
   launcherDeviceStatus: () => ipcRenderer.invoke('launcher-api:device-status'),
   launcherDeviceReport: () => ipcRenderer.invoke('launcher-api:device-report'),

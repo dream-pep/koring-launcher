@@ -18,6 +18,7 @@ export function OobeFinish() {
   const navigate = useRouteStore((s) => s.navigate);
   const setOobe = useConfigStore((s) => s.setOobe);
   const activation = useConfigStore((s) => s.config.activation);
+  const koringDeviceEnabled = useConfigStore((s) => s.config.koringDevice?.enabled !== false);
   const setActivation = useConfigStore((s) => s.setActivation);
 
   const [gateOk, setGateOk] = useState<boolean | null>(null);
@@ -34,7 +35,7 @@ export function OobeFinish() {
   useEffect(() => {
     let cancelled = false;
     setGateOk(null);
-    launcherStartupCheck(true)
+    launcherStartupCheck(true, koringDeviceEnabled)
       .then((result) => {
         if (cancelled) return;
         if (result.block === "device_blacklisted") {
@@ -60,7 +61,7 @@ export function OobeFinish() {
     return () => {
       cancelled = true;
     };
-  }, [navigate, setActivation, attempt]);
+  }, [navigate, setActivation, attempt, koringDeviceEnabled]);
 
   // 前面的校验步骤已把结论写入配置；复核失败时以它为准
   const activatedFromSteps = activation.deviceOk && activation.versionOk;

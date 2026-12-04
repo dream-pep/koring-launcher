@@ -190,19 +190,11 @@ function inferVersionFromPath(target: string): string {
 
 /**
  * 本机已登录的 Koring 账号用户名（陶瓦联机显示名的唯一来源）。
- * 优先读 koring-auth.json，回退配置文件里同步保存的 koringUser；未登录返回空串。
+ * 只读独立的 koring-account.json（加密）；未登录返回空串。
  */
 function readKoringUsername(): string {
   try {
-    const stored = readKoringAuth();
-    const name = stored?.user?.username?.trim();
-    if (name) return name;
-  } catch {
-    /* ignore */
-  }
-  try {
-    const cached = (getConfig() as unknown as { koringUser?: { username?: string } }).koringUser;
-    return cached?.username?.trim() ?? '';
+    return readKoringAuth()?.user?.username?.trim() ?? '';
   } catch {
     return '';
   }

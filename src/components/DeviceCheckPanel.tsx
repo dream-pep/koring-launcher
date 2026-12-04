@@ -22,6 +22,7 @@ interface DeviceCheckPanelProps {
 export function DeviceCheckPanel({ onPassed }: DeviceCheckPanelProps) {
   const navigate = useRouteStore((s) => s.navigate);
   const setActivation = useConfigStore((s) => s.setActivation);
+  const koringDeviceEnabled = useConfigStore((s) => s.config.koringDevice?.enabled !== false);
   const [state, setState] = useState<CheckState>("checking");
   const [error, setError] = useState<string>("");
   /** 是否打包产物（false=开发模式：服务不可用时可跳过，避免锁死开发环境） */
@@ -33,7 +34,7 @@ export function DeviceCheckPanel({ onPassed }: DeviceCheckPanelProps) {
     try {
       const env = await launcherEnvInfo().catch(() => null);
       if (env) setEnforced(env.enforced);
-      const data = await launcherDeviceCheck();
+      const data = await launcherDeviceCheck({ verifyStatus: koringDeviceEnabled });
       // 服务端开发者模式开关（与启动门禁同一来源，任一查询成功即同步）
       useDeveloperModeStore.getState().apply(data.developer_mode);
       if (data.blacklisted) {
@@ -55,7 +56,7 @@ export function DeviceCheckPanel({ onPassed }: DeviceCheckPanelProps) {
       setState("error");
       setActivation({ deviceOk: false, checkedAt: Date.now(), reason: message });
     }
-  }, [navigate, onPassed, setActivation]);
+  }, [koringDeviceEnabled, navigate, onPassed, setActivation]);
 
   useEffect(() => {
     void run();

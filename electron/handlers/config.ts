@@ -2,6 +2,12 @@ import electron from 'electron';
 const { ipcMain, app } = electron;
 import * as fs from 'fs';
 import { getConfig, saveConfig, updateConfig, type AppConfig, configPath } from '../config';
+import { resetStartupCache } from '../core/launcher-api';
+import { isKoringDeviceServiceEnabled } from '../core/koring-device';
+import { terracottaService } from '../core/terracotta';
+import { createLogger } from '../core/logger';
+
+const log = createLogger('handlers/config');
 
 interface WinRef {
   mainWindow: electron.BrowserWindow | null;
@@ -46,6 +52,27 @@ export function registerConfigHandlers(win: WinRef) {
       const { section, patch } = payload;
       const config = updateConfig({ [section]: patch } as Record<string, unknown>);
       scheduleBroadcast();
+
+      // KoringDevice 开关 / OOBE 完成状态变化：
+      // - 清掉启动检查缓存，让下一次检查按新值决定是否请求 /device/status；
+      // - 按开关启停陶瓦联机（关闭服务后 Koring Link 不可用）。
+      if (section === 'koringDevice' || section === 'oobe') {
+        resetStartupCache();
+        if (isKoringDeviceServiceEnabled()) {
+          void terracottaService.ensureReady().catch((e) => {
+            log.warn(
+              `[terracotta] 开启 KoringDevice 服务后准备联机失败：${e instanceof Error ? e.message : String(e)}`,
+            );
+          });
+        } else {
+          void terracottaService.stop().catch((e) => {
+            log.warn(
+              `[terracotta] 关闭 KoringDevice 服务后停止联机失败：${e instanceof Error ? e.message : String(e)}`,
+            );
+          });
+        }
+      }
+
       return { success: true, data: config, error: null };
     } catch (e: unknown) {
       return { success: false, data: null, error: String(e) };

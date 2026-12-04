@@ -23,6 +23,7 @@ export type RouteKey =
   | "oobe/agreement"
   | "oobe/agreement-user"
   | "oobe/agreement-beta"
+  | "oobe/koring-device"
   | "oobe/check"
   | "oobe/theme"
   | "oobe/device"
@@ -111,6 +112,7 @@ export const allRoutes: RouteItem[] = [
   { key: "oobe/agreement", label: "同意协议", path: "/oobe/agreement", hidden: true },
   { key: "oobe/agreement-user", label: "用户协议与免责声明", path: "/oobe/agreement/user", hidden: true },
   { key: "oobe/agreement-beta", label: "Beta 测试协议", path: "/oobe/agreement/beta", hidden: true },
+  { key: "oobe/koring-device", label: "KoringDevice 服务", path: "/oobe/koring-device", hidden: true },
   { key: "oobe/check", label: "激活校验", path: "/oobe/check", hidden: true },
   { key: "oobe/theme", label: "外观模式", path: "/oobe/theme", hidden: true },
   { key: "oobe/device", label: "设备校验", path: "/oobe/device", hidden: true },
@@ -194,7 +196,8 @@ function getRouteDepth(key: RouteKey): number {
 /** 同一向导流程内的步骤顺序：步骤前进/后退必须带方向，而不是同级交叉淡化 */
 const FLOW_STEPS: Partial<Record<RouteKey, number>> = {
   // 实际流程：language → setup-mode → agreement（协议全部折叠，可跳子页查看）
-  //           → check（版本 + 设备同时校验）
+  //           → koring-device（是否开启 KoringDevice 服务）
+  //           → check（版本 + 设备上报；服务开启时才查 status/黑名单）
   //           → 直接使用：quickstart；详细配置：theme → login → quickstart
   //           → quickstart-list → quickstart-game → quickstart-craekote → quickstart-end → finish
   // 不在流程内（页面保留、仅可手动导航）：device / version / about-version / beta-test / activation / welcome
@@ -205,22 +208,23 @@ const FLOW_STEPS: Partial<Record<RouteKey, number>> = {
   "oobe/agreement-user": 4,
   "oobe/agreement-beta": 5,
   "oobe/legal": 6,
-  "oobe/check": 7,
-  "oobe/theme": 8,
-  "oobe/login": 9,
-  "oobe/quickstart": 10,
-  "oobe/quickstart-list": 11,
-  "oobe/quickstart-game": 12,
-  "oobe/quickstart-craekote": 13,
-  "oobe/quickstart-end": 14,
-  "oobe/finish": 15,
-  "oobe/about-info": 16,
-  "oobe/device": 17,
-  "oobe/version": 18,
-  "oobe/about-version": 19,
-  "oobe/beta-test": 20,
-  "oobe/activation": 21,
-  "oobe/welcome": 22,
+  "oobe/koring-device": 7,
+  "oobe/check": 8,
+  "oobe/theme": 9,
+  "oobe/login": 10,
+  "oobe/quickstart": 11,
+  "oobe/quickstart-list": 12,
+  "oobe/quickstart-game": 13,
+  "oobe/quickstart-craekote": 14,
+  "oobe/quickstart-end": 15,
+  "oobe/finish": 16,
+  "oobe/about-info": 17,
+  "oobe/device": 18,
+  "oobe/version": 19,
+  "oobe/about-version": 20,
+  "oobe/beta-test": 21,
+  "oobe/activation": 22,
+  "oobe/welcome": 23,
   upvp: 0,
   "upvp/complete": 1,
   "upvp/device": 2,

@@ -13,6 +13,8 @@ import { useDeepLinkStore } from "@/stores/deepLinkStore";
 import { useJoinHistoryStore } from "@/stores/joinHistoryStore";
 import { useKoringAuthStore } from "@/stores/koringAuthStore";
 import { useTerracottaStore } from "@/stores/terracottaStore";
+import { useKoringDeviceEnabled } from "@/lib/koring-device";
+import { KoringDeviceRequired } from "@/components/KoringDeviceRequired";
 import { cn } from "@/lib/utils";
 import { LoginRequiredBanner } from "./LoginRequiredBanner";
 import { useRoomChime } from "./useRoomChime";
@@ -192,6 +194,7 @@ export function PlayLink() {
   // 联机服务要求登录 Koring Account（显示名也取自账号用户名）
   const loggedIn = useKoringAuthStore((s) => Boolean(s.user));
   const koringName = useKoringAuthStore((s) => s.user?.username ?? "");
+  const deviceEnabled = useKoringDeviceEnabled();
   const publicNodes = useConfigStore((s) => s.config.network.terracotta?.publicNodes ?? []);
   // koring:// 深链带来的加入请求（浏览器点链接 → 唤醒启动器）
   const pendingJoin = useDeepLinkStore((s) => s.pending);
@@ -201,7 +204,10 @@ export function PlayLink() {
   const recordedRoomRef = useRef<string>("");
 
   // 订阅主进程状态事件，卸载时退订（服务本身保持运行）
-  useEffect(() => init(), [init]);
+  useEffect(() => {
+    if (!deviceEnabled) return;
+    return init();
+  }, [init, deviceEnabled]);
 
   const phase = status.phase || EMPTY_TERRACOTTA_STATUS.phase;
   const snapshot = status.snapshot || EMPTY_TERRACOTTA_STATUS.snapshot;
@@ -229,7 +235,7 @@ export function PlayLink() {
   // - 已在房间中（房主/访客/连接中）：不重复加入，同房间静默提示、其它房间提示忽略
   // - 未登录、未安装、启动中时保持 pending，条件满足后自动继续
   useEffect(() => {
-    if (!pendingJoin) return;
+    if (!pendingJoin || !deviceEnabled) return;
 
     const inRoom =
       snapshot.state === "host-ok" ||
@@ -264,6 +270,7 @@ export function PlayLink() {
     pendingJoin,
     loaded,
     loggedIn,
+    deviceEnabled,
     status.binary.installed,
     phase,
     snapshot.state,
@@ -279,15 +286,17 @@ export function PlayLink() {
   // 双卡视图：等待中 / 房间已开启 / 已加入房间
   const cardsOnly =
     loaded &&
+    deviceEnabled &&
     loggedIn &&
     status.binary.installed &&
     phase === "running" &&
     (snapshot.state === "waiting" || snapshot.state === "host-ok" || snapshot.state === "guest-ok");
 
   // 未登录：只展示一条占满宽度的提示条（不暴露安装/服务细节）
-  const bannerOnly = loaded && !loggedIn;
+  const bannerOnly = loaded && deviceEnabled && !loggedIn;
 
   const renderBody = () => {
+    if (!deviceEnabled) return <KoringDeviceRequired />;
     if (!loggedIn) return <LoginRequiredBanner />;
     if (cardsOnly) return <WaitingPanels />;
     return <StatusNotice />;
@@ -320,7 +329,7 @@ export function PlayLink() {
             </div>
           ) : null}
 
-          {loaded ? renderBody() : <StatusNotice />}
+          {!deviceEnabled ? <KoringDeviceRequired /> : loaded ? renderBody() : <StatusNotice />}
         </div>
       </div>
     </div>

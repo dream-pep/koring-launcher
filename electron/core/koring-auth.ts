@@ -1,7 +1,12 @@
+import * as fs from 'fs';
 import * as https from 'https';
-import { readAuth, writeAuth } from '../auth';
+import * as path from 'path';
+import electron from 'electron';
 import { createLogger } from './logger';
 import { getEnv, getEnvBase } from './env';
+import { readSecureJson, writeSecureJson } from './secure-store';
+
+const { app } = electron;
 
 const log = createLogger('core/koring-auth');
 
@@ -168,6 +173,18 @@ export interface StoredKoringAuth {
   expires_at: number;
 }
 
+/**
+ * Koring Account 独立存储路径（与游戏账户 koring-accounts.json 彻底分离）：
+ * - 打包后 → userData/koring-account.json
+ * - 开发模式 → 项目根目录/koring-account.json（core/ 编译产物在 electron-dist/core，需回退两级）
+ */
+export function koringAccountPath(): string {
+  if (app.isPackaged) {
+    return path.join(app.getPath('userData'), 'koring-account.json');
+  }
+  return path.join(__dirname, '..', '..', 'koring-account.json');
+}
+
 export function saveKoringAuth(tokenRes: TokenResponse): KoringUser {
   const user = decodeIdToken(tokenRes.id_token);
   const auth: StoredKoringAuth = {
@@ -177,35 +194,63 @@ export function saveKoringAuth(tokenRes: TokenResponse): KoringUser {
     id_token: tokenRes.id_token,
     expires_at: Date.now() + tokenRes.expires_in * 1000,
   };
-  // Reuse existing auth file for storage
-  writeAuth({
-    username: user.username,
-    uuid: user.sub,
-    accessToken: auth.access_token,
-    refreshToken: auth.refresh_token,
-    xboxProfile: JSON.stringify(user),
-  });
+  // 独立加密文件：不再写旧版 koring-auth.json，也不写 Koring.yml 的 koringUser
+  writeSecureJson(koringAccountPath(), auth);
   return user;
 }
 
+/**
+ * 迁移专用：把旧版 koring-auth.json / Koring.yml koringUser / 伪微软账户中恢复出的
+ * Koring 会话写入新的加密文件。
+ */
+export function saveRecoveredKoringAuth(auth: {
+  user: KoringUser;
+  access_token?: string;
+  refresh_token?: string;
+  id_token?: string;
+  expires_at?: number;
+}): void {
+  if (!auth.user?.sub) return;
+  const stored: StoredKoringAuth = {
+    user: {
+      sub: auth.user.sub,
+      name: auth.user.name ?? '',
+      username: auth.user.username ?? '',
+      email: auth.user.email ?? '',
+      picture: auth.user.picture ?? '',
+    },
+    access_token: auth.access_token ?? '',
+    refresh_token: auth.refresh_token ?? '',
+    id_token: auth.id_token ?? '',
+    expires_at: auth.expires_at ?? 0,
+  };
+  writeSecureJson(koringAccountPath(), stored);
+}
+
 export function readKoringAuth(): StoredKoringAuth | null {
-  const auth = readAuth();
-  if (!auth.username || !auth.refreshToken) return null;
-  let user: KoringUser = { sub: '', name: '', username: '', email: '', picture: '' };
-  try {
-    user = JSON.parse(auth.xboxProfile || '{}') as KoringUser;
-  } catch {}
+  const auth = readSecureJson<StoredKoringAuth>(koringAccountPath());
+  if (!auth?.user?.sub || !auth.refresh_token) return null;
   return {
-    user,
-    access_token: auth.accessToken,
-    refresh_token: auth.refreshToken,
-    id_token: '',
-    expires_at: 0,
+    user: {
+      sub: auth.user.sub,
+      name: auth.user.name ?? '',
+      username: auth.user.username ?? '',
+      email: auth.user.email ?? '',
+      picture: auth.user.picture ?? '',
+    },
+    access_token: auth.access_token ?? '',
+    refresh_token: auth.refresh_token,
+    id_token: auth.id_token ?? '',
+    expires_at: auth.expires_at ?? 0,
   };
 }
 
 export function deleteKoringAuth(): void {
-  writeAuth({ username: '', uuid: '', accessToken: '', refreshToken: '', xboxProfile: '' });
+  try {
+    fs.rmSync(koringAccountPath(), { force: true });
+  } catch (e) {
+    log.warn(`[koring-auth] 删除本地登录态失败：${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 /** 登录有效性校验结果 */

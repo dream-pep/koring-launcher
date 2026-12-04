@@ -16,11 +16,9 @@ export interface KoringUser {
   picture: string;
 }
 
+/** 渲染端只拿到展示资料与过期时间；access/refresh/id token 永远留在主进程 */
 export interface KoringAuthData {
   user: KoringUser;
-  access_token: string;
-  refresh_token: string;
-  id_token: string;
   expires_at: number;
 }
 

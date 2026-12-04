@@ -42,14 +42,17 @@ export function registerLauncherApiHandlers() {
     }
   });
 
-  /** 设备校验（未登记则上报一次）：OOBE / UPVP 的「设备状态查询」步骤 */
-  ipcMain.handle('launcher-api:device-check', async () => {
-    try {
-      return { success: true, data: await deviceCheck(), error: null };
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  /** 设备校验（未登记则上报一次；verifyStatus=false 时跳过 /device/status，只上报+通知） */
+  ipcMain.handle(
+    'launcher-api:device-check',
+    async (_event, payload?: { verifyStatus?: boolean }) => {
+      try {
+        return { success: true, data: await deviceCheck({ verifyStatus: payload?.verifyStatus }), error: null };
+      } catch (e: unknown) {
+        return fail(e);
+      }
+    },
+  );
 
   /** 版本策略查询（默认当前程序版本） */
   ipcMain.handle('launcher-api:version-policy', async (_event, payload?: { version?: string }) => {
@@ -61,13 +64,20 @@ export function registerLauncherApiHandlers() {
   });
 
   /** 启动检查（设备 + 版本，用于启动通知与激活门禁） */
-  ipcMain.handle('launcher-api:startup-check', async (_event, payload?: { force?: boolean }) => {
-    try {
-      return { success: true, data: await startupCheck(payload?.force === true), error: null };
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  ipcMain.handle(
+    'launcher-api:startup-check',
+    async (_event, payload?: { force?: boolean; verifyStatus?: boolean }) => {
+      try {
+        return {
+          success: true,
+          data: await startupCheck(payload?.force === true, payload?.verifyStatus),
+          error: null,
+        };
+      } catch (e: unknown) {
+        return fail(e);
+      }
+    },
+  );
 
   /** 本机设备标识（调试/展示用；uuid 与服务端规范化前的原值） */
   ipcMain.handle('launcher-api:device-uuid', () => {

@@ -36,6 +36,17 @@ export interface A11yConfig {
   contentBlurOpacity: number;
 }
 
+/**
+ * KoringDevice 服务开关（用户隐私/功能选择）：
+ * - true  ：启动/校验时查询设备状态（含黑名单），并保留设备上报与心跳；
+ * - false ：**不再请求 /device/status、不再校验黑名单**，但 /device/report、
+ *           /device/notifications 与 2 分钟心跳仍然保留（见 OOBE 提示文案）。
+ * 默认 true，老配置迁移为 true，保持既有行为。
+ */
+export interface KoringDeviceConfig {
+  enabled: boolean;
+}
+
 /** 背景呈现方式：单图 / 多图轮播 / 静音视频（color 为旧版纯色背景，继续兼容） */
 export type BackgroundMode = 'image' | 'slideshow' | 'video' | 'color';
 
@@ -251,6 +262,7 @@ export interface AppConfig {
   app: AppInfoConfig;
   theme: ThemeConfig;
   a11y: A11yConfig;
+  koringDevice: KoringDeviceConfig;
   background: BackgroundConfig;
   game: GameConfig;
   java: JavaConfig;
@@ -270,6 +282,7 @@ const DEFAULTS: AppConfig = {
   app: { language: 'zh-CN' },
   theme: { darkMode: 'dark', parallax: true },/** 这里默认是auto,现在为了显示效果则选择dark */
   a11y: { reduceMotion: false, reduceTransparency: false, highContrast: false, contentBlurOpacity: 50 },
+  koringDevice: { enabled: true },
   background: { bgType: 'image', image: '/background.png', images: [], video: '', intervalSec: 30, blur: 0, opacity: 100 },
   game: { gameDir: '.minecraft', resourceDir: '', isolation: 'instance', gameDirs: [], gameDirOrder: [], selectedInstance: '', dirAliases: {} },
   java: {
@@ -327,6 +340,10 @@ function migrate(config: AppConfig): AppConfig {
   // 版本隔离档位：非法值兜底成「隔离到实例目录」（旧配置没有该字段时 mergeDeep 已补默认值）
   const isolation = config.game.isolation as string | undefined;
   config.game.isolation = isolation === 'version' || isolation === 'none' ? isolation : 'instance';
+
+  // KoringDevice 服务开关：旧配置没有该键 → 默认开启（保持既有行为）；
+  // 非对象/非法值也归一化为布尔，避免下游读取到 undefined。
+  config.koringDevice = { enabled: config.koringDevice?.enabled !== false };
 
   // 背景配置：补齐新增字段并兜底非法值（旧配置没有这些键时 mergeDeep 已补默认值）
   const bg = config.background;

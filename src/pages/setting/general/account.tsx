@@ -7,6 +7,8 @@ import { toast } from "@/lib/toast";
 import { useConfirmDialogStore } from "@/stores/confirmDialogStore";
 import { useKoringAuthStore } from "@/stores/koringAuthStore";
 import { useRouteStore } from "@/stores/routeStore";
+import { useKoringDeviceEnabled } from "@/lib/koring-device";
+import { KoringDeviceRequired } from "@/components/KoringDeviceRequired";
 
 /** 单条账户资料：图标 + 字段名 + 值（值过长时截断，悬停看全文） */
 function InfoRow({
@@ -45,6 +47,7 @@ export function AccountSetting() {
   const logout = useKoringAuthStore((s) => s.logout);
   const navigate = useRouteStore((s) => s.navigate);
   const openDialog = useConfirmDialogStore((s) => s.openDialog);
+  const deviceEnabled = useKoringDeviceEnabled();
 
   useEffect(() => {
     if (!user) void initFromDisk();
@@ -82,19 +85,25 @@ export function AccountSetting() {
       <div>
         <PageHeader title="账户" desc="查看与管理你的 Koring Account" />
 
-        <SettingCard className="flex flex-col items-center gap-4 py-10 text-center">
-          <AccountAvatar size={64} />
-          <div className="space-y-1">
-            <p className="text-[14px] font-semibold text-foreground">尚未登录 Koring Account</p>
-            <p className="text-[12.5px] text-muted-foreground">
-              登录后可同步头像、昵称与邮箱，并在这台设备上保持登录状态
-            </p>
-          </div>
-          <Button size="sm" onClick={() => navigate("setting/login")}>
-            <LogIn className="h-3.5 w-3.5" />
-            登录 Koring Account
-          </Button>
-        </SettingCard>
+        {!deviceEnabled ? (
+          <SettingCard>
+            <KoringDeviceRequired compact />
+          </SettingCard>
+        ) : (
+          <SettingCard className="flex flex-col items-center gap-4 py-10 text-center">
+            <AccountAvatar size={64} />
+            <div className="space-y-1">
+              <p className="text-[14px] font-semibold text-foreground">尚未登录 Koring Account</p>
+              <p className="text-[12.5px] text-muted-foreground">
+                登录后可同步头像、昵称与邮箱，并在这台设备上保持登录状态
+              </p>
+            </div>
+            <Button size="sm" onClick={() => navigate("setting/login")}>
+              <LogIn className="h-3.5 w-3.5" />
+              登录 Koring Account
+            </Button>
+          </SettingCard>
+        )}
       </div>
     );
   }
@@ -102,6 +111,14 @@ export function AccountSetting() {
   return (
     <div>
       <PageHeader title="账户" desc="查看与管理你的 Koring Account" />
+
+      {!deviceEnabled ? (
+        <SettingCard className="mb-6 border-amber-500/30 bg-amber-500/[0.06]">
+          <p className="text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-400">
+            KoringDevice 服务未启用，Koring Link 联机与 Koring Account 相关功能不可用。
+          </p>
+        </SettingCard>
+      ) : null}
 
       <div className="space-y-6">
         <div>

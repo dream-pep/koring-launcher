@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { launcherDeviceCheck } from "@/api/launcher-api";
+import { useConfigStore } from "@/stores/configStore";
 
 /**
  * 开发者模式（服务端下发）。
@@ -36,6 +37,8 @@ interface DeveloperModeState {
   apply: (enabled: boolean) => void;
   /** 记录一次尝试（失败时也要退避，避免连点风暴） */
   markAttempted: () => void;
+  /** 关闭 KoringDevice 服务时清空（隐藏开发者选项，避免保留旧值） */
+  reset: () => void;
 }
 
 export const useDeveloperModeStore = create<DeveloperModeState>((set) => ({
@@ -45,6 +48,7 @@ export const useDeveloperModeStore = create<DeveloperModeState>((set) => ({
   apply: (enabled) =>
     set({ enabled: enabled === true, checkedAt: Date.now(), attemptedAt: Date.now() }),
   markAttempted: () => set({ attemptedAt: Date.now() }),
+  reset: () => set({ enabled: false, checkedAt: 0, attemptedAt: 0 }),
 }));
 
 /** 在途请求（并发合并：设置页挂载 + 窗口聚焦可能同时触发） */
@@ -55,6 +59,11 @@ let inFlight: Promise<void> | null = null;
  * 供设置页挂载、窗口聚焦等入口调用（进程启动那条走 ActivationGate 的 startupCheck）。
  */
 export function refreshDeveloperMode(maxAgeMs: number = DEV_MODE_REFRESH_MS): Promise<void> {
+  const config = useConfigStore.getState().config;
+  // 关闭服务后不再请求 /device/status；OOBE 选择完成前也不做状态校验。
+  // 开发者模式仍会随 2 分钟心跳（/device/report 响应）更新。
+  if (config.koringDevice?.enabled === false || config.oobe) return Promise.resolve();
+
   const { checkedAt, attemptedAt } = useDeveloperModeStore.getState();
   const now = Date.now();
   if (now - checkedAt < maxAgeMs) return Promise.resolve();
@@ -62,7 +71,7 @@ export function refreshDeveloperMode(maxAgeMs: number = DEV_MODE_REFRESH_MS): Pr
   if (inFlight) return inFlight;
 
   useDeveloperModeStore.getState().markAttempted();
-  inFlight = launcherDeviceCheck()
+  inFlight = launcherDeviceCheck({ verifyStatus: true })
     .then((data) => {
       useDeveloperModeStore.getState().apply(data.developer_mode);
     })

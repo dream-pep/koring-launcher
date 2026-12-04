@@ -19,6 +19,10 @@ import {
 } from '../core/terracotta';
 import { probeTerracottaNodes } from '../core/terracotta-nodes';
 import { isValidRoomCode } from '../core/terracotta-protocol';
+import {
+  KORING_DEVICE_REQUIRED_MESSAGE,
+  isKoringDeviceServiceEnabled,
+} from '../core/koring-device';
 
 const { ipcMain, dialog, shell, BrowserWindow } = electron;
 
@@ -46,6 +50,13 @@ async function guard<T>(action: () => T | Promise<T>): Promise<IpcResult<T>> {
   }
 }
 
+/** Koring Link 联机依赖 KoringDevice 服务；关闭后拒绝启动/开房/加入 */
+function assertKoringDeviceEnabled(): void {
+  if (!isKoringDeviceServiceEnabled()) {
+    throw new Error(KORING_DEVICE_REQUIRED_MESSAGE);
+  }
+}
+
 export function registerTerracottaHandlers(win: WinRef) {
   // 注入广播函数：发到所有窗口（主窗口 + 可能存在的其他窗口都保持一致）
   terracottaService.setBroadcaster((channel, payload) => {
@@ -68,13 +79,19 @@ export function registerTerracottaHandlers(win: WinRef) {
 
   // 启动 / 停止
   ipcMain.handle('terracotta:start', (_event, payload: TcStartPayload | undefined) =>
-    guard(() => terracottaService.start(payload)),
+    guard(() => {
+      assertKoringDeviceEnabled();
+      return terracottaService.start(payload);
+    }),
   );
   ipcMain.handle('terracotta:stop', () => guard(() => terracottaService.stop()));
 
   // 开房 / 加入房间
   ipcMain.handle('terracotta:host', (_event, payload: TcHostPayload | undefined) =>
-    guard(() => terracottaService.host(payload ?? {})),
+    guard(() => {
+      assertKoringDeviceEnabled();
+      return terracottaService.host(payload ?? {});
+    }),
   );
   ipcMain.handle('terracotta:guest', (_event, payload: TcGuestPayload | undefined) => {
     const room = (payload?.room ?? '').trim();
@@ -82,7 +99,10 @@ export function registerTerracottaHandlers(win: WinRef) {
     if (!isValidRoomCode(room)) {
       return Promise.resolve(fail('房间码格式不正确，请检查后重试'));
     }
-    return guard(() => terracottaService.guest({ ...(payload as TcGuestPayload), room }));
+    return guard(() => {
+      assertKoringDeviceEnabled();
+      return terracottaService.guest({ ...(payload as TcGuestPayload), room });
+    });
   });
 
   // 重置回 waiting（非 waiting 下可能让进程消失，服务内部按「已停止」处理）

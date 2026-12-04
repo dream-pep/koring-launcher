@@ -22,6 +22,8 @@ import { createLogger } from './logger';
 import { getEnv, getEnvBase } from './env';
 import { getOsInfo, getSmbiosUuid, type SmbiosUuidSource } from './device-id';
 import { readKoringAuth, refreshAccessToken, saveKoringAuth } from './koring-auth';
+import { KORING_DEVICE_REQUIRED_MESSAGE, isKoringDeviceServiceEnabled } from './koring-device';
+import { getConfig } from '../config';
 import { compareVersionTags } from '../updater';
 
 const { app } = electron;
@@ -118,8 +120,13 @@ export interface DeviceCheckResult {
   uuid: string;
   /** smbios=原始 SMBIOS UUID；fingerprint=哈希指纹兜底 */
   uuid_source: SmbiosUuidSource;
-  /** 本次是否执行了设备上报（未登记时会上报一次） */
+  /** 本次是否执行了设备上报（未登记时会上报一次；report-only 模式总是上报） */
   reported: boolean;
+  /**
+   * 本次是否查询了 /device/status（即是否做了黑名单校验）。
+   * false 时：KoringDevice 服务未开启或 OOBE 选择尚未完成，只上报、不拉黑。
+   */
+  status_checked: boolean;
   recorded: boolean;
   blacklisted: boolean;
   blacklist: DeviceBlacklist | null;
@@ -129,6 +136,11 @@ export interface DeviceCheckResult {
   developer_mode: boolean;
   /** 是否执行阻断（false=开发模式：服务不可用时允许跳过，见 UI） */
   enforced: boolean;
+}
+
+/** deviceCheck() 选项：verifyStatus=false 时跳过 /device/status（只上报 + 通知） */
+export interface DeviceCheckOptions {
+  verifyStatus?: boolean;
 }
 
 /** GET /launcher/version 的 data + 主进程判定结果 */
@@ -163,6 +175,8 @@ export interface StartupCheckResult {
   /** 是否允许进入主界面（无阻断项） */
   allowed: boolean;
   block: StartupBlockKind | null;
+  /** 当前是否启用 KoringDevice 服务（关闭时 device 为 report-only） */
+  deviceServiceEnabled: boolean;
   /** 是否真正执行阻断（见 isEnforced） */
   enforced: boolean;
 }
@@ -287,6 +301,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 /** 查询设备状态（未登记返回 recorded:false，仍是 200） */
 export async function deviceStatus(uuid: string): Promise<DeviceStatusData> {
+  if (!isKoringDeviceServiceEnabled()) {
+    throw new LauncherApiError('device_service_disabled', KORING_DEVICE_REQUIRED_MESSAGE);
+  }
   const status = await request<DeviceStatusData>('/api/v1/device/status', { query: { uuid } });
   rememberDeviceStatus(status);
   return status;
@@ -331,7 +348,7 @@ export async function deviceReport(uuid: string): Promise<DeviceStatusData> {
   return status;
 }
 
-/** 设备维度通知（轮询用；启动器仅在启动时查一次） */
+/** 设备维度通知（启动检查 / 设备校验时查询；与 status/report 响应内的通知合并去重） */
 export async function deviceNotifications(uuid: string): Promise<LauncherNotification[]> {
   const data = await request<{ notifications?: LauncherNotification[] }>('/api/v1/device/notifications', {
     query: { uuid },
@@ -344,33 +361,80 @@ function normalizeDevice(
   uuid: string,
   uuidSource: SmbiosUuidSource,
   reported: boolean,
+  statusChecked: boolean,
+  notifications: LauncherNotification[],
 ): DeviceCheckResult {
   return {
     uuid,
     uuid_source: uuidSource,
     reported,
+    status_checked: statusChecked,
     recorded: status.recorded === true,
-    blacklisted: status.blacklisted === true,
-    blacklist: status.blacklist ?? null,
+    // 未校验状态时强制视为「未拉黑」：服务端即使返回 blacklisted:true，
+    // 也不能让 UI 跳设备异常页（关闭服务后不再做黑名单判定）。
+    blacklisted: statusChecked && status.blacklisted === true,
+    blacklist: statusChecked ? (status.blacklist ?? null) : null,
     bound_user: status.bound_user ?? null,
-    notifications: status.notifications ?? [],
+    notifications,
     developer_mode: status.developer_mode === true,
     enforced: isEnforced(),
   };
 }
 
+/** 按 id 去重合并通知（status/report 响应与 /device/notifications 可能重复） */
+function mergeNotifications(...lists: LauncherNotification[][]): LauncherNotification[] {
+  const seen = new Set<string>();
+  const merged: LauncherNotification[] = [];
+  for (const list of lists) {
+    for (const item of list) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 /**
  * 设备校验（OOBE / UPVP 的「设备状态查询」步骤）：
- *   未登记 → 先上报（上报即登记）→ 用返回的最新状态判定；
- *   已登记 → 直接判定。
- * 黑名单是**正常数据**（返回 blacklisted:true，不抛错）；网络/鉴权错误才抛。
+ *
+ * - verifyStatus=true（服务开启）：/device/status → 未登记再 /device/report → 判定黑名单；
+ * - verifyStatus=false（服务关闭 / OOBE 选择尚未完成）：**跳过 status**，直接 /device/report
+ *   完成登记/上报，并强制 blacklisted=false（不再做黑名单判定）。
+ *
+ * 两种模式都会额外请求一次 /device/notifications（失败忽略），再与响应内的通知去重合并，
+ * 保证关闭服务后通知/公告仍然可达。
  */
-export async function deviceCheck(): Promise<DeviceCheckResult> {
+export async function deviceCheck(options: DeviceCheckOptions = {}): Promise<DeviceCheckResult> {
   const { uuid, source } = getSmbiosUuid();
   if (!uuid) {
     throw new LauncherApiError(
       'device_uuid_unavailable',
       '无法识别本机设备（SMBIOS UUID 与设备指纹均不可用），请联系支持',
+    );
+  }
+
+  const enabled = isKoringDeviceServiceEnabled();
+  // 显式 true 也不能在服务关闭时发 status；默认值跟随开关。
+  const verifyStatus = (options.verifyStatus ?? enabled) && enabled;
+
+  // 通知接口无论是否校验状态都请求；失败不影响主流程。
+  const notificationsPromise = deviceNotifications(uuid).catch((e) => {
+    log.warn(`[launcher-api] 设备通知查询失败（忽略）：${toErrorText(e)}`);
+    return [] as LauncherNotification[];
+  });
+
+  if (!verifyStatus) {
+    log.info('[launcher-api] KoringDevice 状态校验已关闭，仅上报设备信息（含设备通知）');
+    const status = await deviceReport(uuid);
+    const extra = await notificationsPromise;
+    return normalizeDevice(
+      status,
+      uuid,
+      source,
+      true,
+      false,
+      mergeNotifications(status.notifications ?? [], extra),
     );
   }
 
@@ -381,7 +445,15 @@ export async function deviceCheck(): Promise<DeviceCheckResult> {
     status = await deviceReport(uuid);
     reported = true;
   }
-  return normalizeDevice(status, uuid, source, reported);
+  const extra = await notificationsPromise;
+  return normalizeDevice(
+    status,
+    uuid,
+    source,
+    reported,
+    true,
+    mergeNotifications(status.notifications ?? [], extra),
+  );
 }
 
 // ==================== 设备心跳（周期上报） ====================
@@ -532,23 +604,55 @@ export async function versionPolicy(version?: string): Promise<VersionPolicyResu
 
 // ==================== 启动检查 ====================
 
-let startupCache: { at: number; promise: Promise<StartupCheckResult> } | null = null;
+let startupCache: {
+  at: number;
+  verifyStatus: boolean;
+  promise: Promise<StartupCheckResult>;
+} | null = null;
+
+/** 读取当前 OOBE 状态（配置异常时按已完成处理，避免锁死） */
+function isOobePending(): boolean {
+  try {
+    return getConfig().oobe === true;
+  } catch {
+    return false;
+  }
+}
 
 /**
- * 启动检查：并行做设备校验与版本策略查询，两者**互不拖累**。
- * 结果缓存 30s，吸收页面刷新/组件重挂导致的重复请求（限流桶是共享的）。
+ * 启动检查：并行做设备上报/校验与版本策略查询，两者**互不拖累**。
+ *
+ * verifyStatus 决定是否请求 /device/status：
+ * - 默认 = 服务开启 && OOBE 已完成；
+ * - OOBE 选择尚未完成、或服务关闭时只 report + notifications，不做黑名单判定；
+ * - OOBE 结束页可显式传 true/false（用户已完成选择）。
+ *
+ * 结果缓存 30s（缓存键含 verifyStatus），吸收页面刷新/组件重挂导致的重复请求。
  */
-export function startupCheck(force = false): Promise<StartupCheckResult> {
-  if (!force && startupCache && Date.now() - startupCache.at < STARTUP_CACHE_MS) {
+export function startupCheck(force = false, verifyStatusOverride?: boolean): Promise<StartupCheckResult> {
+  const deviceServiceEnabled = isKoringDeviceServiceEnabled();
+  const verifyStatus = verifyStatusOverride ?? (deviceServiceEnabled && !isOobePending());
+  if (
+    !force &&
+    startupCache &&
+    startupCache.verifyStatus === verifyStatus &&
+    Date.now() - startupCache.at < STARTUP_CACHE_MS
+  ) {
     return startupCache.promise;
   }
-  const promise = runStartupCheck();
-  startupCache = { at: Date.now(), promise };
+  const promise = runStartupCheck(verifyStatus, deviceServiceEnabled);
+  startupCache = { at: Date.now(), verifyStatus, promise };
   return promise;
 }
 
-async function runStartupCheck(): Promise<StartupCheckResult> {
-  const [deviceSettled, policySettled] = await Promise.allSettled([deviceCheck(), versionPolicy()]);
+async function runStartupCheck(
+  verifyStatus: boolean,
+  deviceServiceEnabled: boolean,
+): Promise<StartupCheckResult> {
+  const [deviceSettled, policySettled] = await Promise.allSettled([
+    deviceCheck({ verifyStatus }),
+    versionPolicy(),
+  ]);
 
   const device =
     deviceSettled.status === 'fulfilled'
@@ -561,7 +665,8 @@ async function runStartupCheck(): Promise<StartupCheckResult> {
       : { ok: false, data: null, error: toErrorText(policySettled.reason) };
 
   let block: StartupBlockKind | null = null;
-  if (device.ok && device.data?.blacklisted) {
+  // 未校验状态（服务关闭 / OOBE 未完成）时不做黑名单阻断
+  if (device.ok && device.data?.status_checked && device.data.blacklisted) {
     block = 'device_blacklisted';
   } else if (policy.ok && policy.data?.activation_blocked) {
     block = 'activation_blocked';
@@ -574,12 +679,21 @@ async function runStartupCheck(): Promise<StartupCheckResult> {
     policy,
     allowed: block === null,
     block,
+    deviceServiceEnabled,
     enforced: isEnforced(),
   };
   log.info(
-    `[launcher-api] 启动检查：设备=${device.ok ? (device.data?.blacklisted ? '黑名单' : '正常') : `失败(${device.error})`} ` +
+    `[launcher-api] 启动检查：设备=${
+      device.ok
+        ? device.data?.status_checked
+          ? device.data.blacklisted
+            ? '黑名单'
+            : '正常'
+          : '仅上报（未校验状态）'
+        : `失败(${device.error})`
+    } ` +
       `版本=${policy.ok ? (policy.data?.activation_blocked ? '禁激活' : policy.data?.needs_upgrade ? '需升级' : '正常') : `失败(${policy.error})`} ` +
-      `block=${block ?? 'none'} enforced=${result.enforced}`,
+      `block=${block ?? 'none'} deviceService=${deviceServiceEnabled ? 'on' : 'off'} enforced=${result.enforced}`,
   );
   return result;
 }
@@ -630,6 +744,10 @@ function koringAccessToken(): string {
  * 未登录直接抛 auth_required（调用方只需 warn，不影响联机功能）。
  */
 async function withKoringToken<T>(call: (token: string) => Promise<T>): Promise<T> {
+  // 联机（Koring Link）依赖 KoringDevice 服务；关闭后即使有 token 也不允许上报房间。
+  if (!isKoringDeviceServiceEnabled()) {
+    throw new LauncherApiError('device_service_disabled', KORING_DEVICE_REQUIRED_MESSAGE);
+  }
   let token = koringAccessToken();
   if (!token) throw new LauncherApiError('auth_required', '需要登录 Koring Account 才能上报房间');
   try {

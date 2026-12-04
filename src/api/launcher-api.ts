@@ -54,11 +54,13 @@ export interface DeviceStatusData {
   developer_mode?: boolean;
 }
 
-/** 设备校验结果（未登记时主进程会自动上报一次） */
+/** 设备校验结果（verifyStatus=false 时只上报，不做 /device/status 黑名单校验） */
 export interface DeviceCheckResult {
   uuid: string;
   uuid_source: 'smbios' | 'fingerprint' | 'openudid' | 'none';
   reported: boolean;
+  /** 本次是否请求了 /device/status（false=服务关闭/OOBE 选择未完成，只上报） */
+  status_checked: boolean;
   recorded: boolean;
   blacklisted: boolean;
   blacklist: DeviceBlacklist | null;
@@ -98,6 +100,8 @@ export interface StartupCheckResult {
   policy: { ok: boolean; data: VersionPolicyResult | null; error: string | null };
   allowed: boolean;
   block: StartupBlockKind | null;
+  /** 当前是否启用 KoringDevice 服务（关闭时 device 为 report-only） */
+  deviceServiceEnabled: boolean;
   /** 仅打包产物执行阻断；未打包（开发）只查询不拦 */
   enforced: boolean;
 }
@@ -120,9 +124,14 @@ export function launcherEnvInfo(): Promise<LauncherEnvInfo> {
   return ipcInvoke<LauncherEnvInfo>('launcher-api:env-info');
 }
 
-/** 设备校验：未登记 → 自动上报一次 → 返回最新状态（黑名单是正常数据，不抛错） */
-export function launcherDeviceCheck(): Promise<DeviceCheckResult> {
-  return ipcInvoke<DeviceCheckResult>('launcher-api:device-check');
+export interface DeviceCheckOptions {
+  /** false = 跳过 /device/status，只上报设备信息 + 查询通知 */
+  verifyStatus?: boolean;
+}
+
+/** 设备校验：默认按服务开关决定是否查 status；verifyStatus=false 时只上报 */
+export function launcherDeviceCheck(options: DeviceCheckOptions = {}): Promise<DeviceCheckResult> {
+  return ipcInvoke<DeviceCheckResult>('launcher-api:device-check', { verifyStatus: options.verifyStatus });
 }
 
 /** 版本策略查询（默认当前程序版本） */
@@ -130,9 +139,15 @@ export function launcherVersionPolicy(version?: string): Promise<VersionPolicyRe
   return ipcInvoke<VersionPolicyResult>('launcher-api:version-policy', { version });
 }
 
-/** 启动检查（设备 + 版本，主进程侧 30s 缓存） */
-export function launcherStartupCheck(force = false): Promise<StartupCheckResult> {
-  return ipcInvoke<StartupCheckResult>('launcher-api:startup-check', { force });
+/** 启动检查（设备上报/状态 + 版本，主进程侧 30s 缓存） */
+export function launcherStartupCheck(
+  force = false,
+  verifyStatusOverride?: boolean,
+): Promise<StartupCheckResult> {
+  return ipcInvoke<StartupCheckResult>('launcher-api:startup-check', {
+    force,
+    verifyStatus: verifyStatusOverride,
+  });
 }
 
 /** 本机设备标识（SMBIOS UUID，缺失时回退设备指纹） */

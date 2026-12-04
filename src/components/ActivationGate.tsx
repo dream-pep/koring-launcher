@@ -64,6 +64,7 @@ function showNotification(n: LauncherNotification) {
 export function ActivationGate() {
   const loaded = useConfigStore((s) => s.loaded);
   const oobePending = useConfigStore((s) => s.config.oobe);
+  const deviceEnabled = useConfigStore((s) => s.config.koringDevice?.enabled !== false);
   const upgradeTarget = useConfigStore((s) => s.config.activation.upgradeTarget);
   const setActivation = useConfigStore((s) => s.setActivation);
   const navigate = useRouteStore((s) => s.navigate);
@@ -224,7 +225,9 @@ export function ActivationGate() {
   useEffect(() => {
     return onLauncherDeviceHeartbeat(({ status }) => {
       useDeveloperModeStore.getState().apply(status.developer_mode === true);
-      if (status.blacklisted) {
+      // 心跳仍然上报，但「关闭 KoringDevice 服务」或 OOBE 选择完成前不做黑名单判定，
+      // 因此服务端返回 blacklisted 也不跳设备异常页。
+      if (status.blacklisted && deviceEnabled && !oobePending) {
         setActivation({
           deviceOk: false,
           checkedAt: Date.now(),
@@ -234,7 +237,7 @@ export function ActivationGate() {
         navigate("device-blocked");
       }
     });
-  }, [navigate, setActivation]);
+  }, [navigate, setActivation, deviceEnabled, oobePending]);
 
   // 强制升级：升级完成前不允许离开强制升级页
   useEffect(() => {

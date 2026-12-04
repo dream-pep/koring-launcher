@@ -18,6 +18,8 @@ import { registerCrashHandlers, setupCrashListeners, testCrashDialog } from './h
 import { registerKoringAuthHandlers } from './handlers/koring-auth';
 import { registerLauncherApiHandlers } from './handlers/launcher-api';
 import { startupCheck, startDeviceHeartbeat, stopDeviceHeartbeat } from './core/launcher-api';
+import { isKoringDeviceServiceEnabled } from './core/koring-device';
+import { migrateAccountStorage } from './core/account-migration';
 import { registerJavaHandlers } from './handlers/java';
 import { registerNewsHandlers } from './handlers/news';
 import { registerUpdateHandlers } from './handlers/update';
@@ -319,6 +321,9 @@ app.whenReady().then(() => {
   // Migrate legacy install-dir config back to userData before anything reads them
   migrateLegacyFiles();
 
+  // 账户数据迁移：旧 Koring 凭据 → 独立 koring-account.json；清理伪微软账户；旧明文 → 加密
+  migrateAccountStorage();
+
   // Run startup checks before creating windows
   const { isFirstLaunch, config } = runStartupChecks();
   isFirstLaunchFlag = isFirstLaunch;
@@ -344,11 +349,15 @@ app.whenReady().then(() => {
   // （保持 last_seen_at/report_count 新鲜；结果会广播给渲染端同步设备状态）
   startDeviceHeartbeat();
 
-  // 陶瓦联机：启动器默认检查联机组件（缺失则自动安装）并拉起本地服务
-  // （失败只记日志，不影响启动器启动）
-  void terracottaService.ensureReady().catch((e) => {
-    log.warn(`[terracotta] 启动检查失败：${e instanceof Error ? e.message : String(e)}`);
-  });
+  // 陶瓦联机：仅在 KoringDevice 服务开启时检查联机组件并拉起本地服务
+  // （关闭服务后 Koring Link 不可用；失败只记日志，不影响启动器启动）
+  if (isKoringDeviceServiceEnabled()) {
+    void terracottaService.ensureReady().catch((e) => {
+      log.warn(`[terracotta] 启动检查失败：${e instanceof Error ? e.message : String(e)}`);
+    });
+  } else {
+    log.info('[terracotta] KoringDevice 服务未启用，跳过联机组件自启');
+  }
 
   // 1. Show splash immediately
   win.splashWindow = createSplashWindow();

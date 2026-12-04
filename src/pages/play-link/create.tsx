@@ -6,6 +6,8 @@ import { useConfigStore } from "@/stores/configStore";
 import { useKoringAuthStore } from "@/stores/koringAuthStore";
 import { useRouteStore } from "@/stores/routeStore";
 import { useTerracottaStore } from "@/stores/terracottaStore";
+import { useKoringDeviceEnabled } from "@/lib/koring-device";
+import { KoringDeviceRequired } from "@/components/KoringDeviceRequired";
 
 /** 与联机页/设置页一致的卡片外观 */
 const SURFACE_CLS =
@@ -35,6 +37,7 @@ export function CreateRoom() {
   const reset = useTerracottaStore((s) => s.reset);
   const pendingReset = useTerracottaStore((s) => s.pending.reset);
   const savedName = useKoringAuthStore((s) => s.user?.username ?? "");
+  const deviceEnabled = useKoringDeviceEnabled();
   const publicNodes = useConfigStore((s) => s.config.network.terracotta?.publicNodes ?? []);
 
   const installed = status.binary.installed;
@@ -54,7 +57,10 @@ export function CreateRoom() {
   const lastRoomRef = useRef("");
 
   // 订阅主进程状态事件（离开联机主页后订阅会被卸载，这里重新挂上）
-  useEffect(() => init(), [init]);
+  useEffect(() => {
+    if (!deviceEnabled) return;
+    return init();
+  }, [init, deviceEnabled]);
 
   // 记录本次分配到的邀请码，供重试复用
   useEffect(() => {
@@ -68,7 +74,7 @@ export function CreateRoom() {
 
   // 自动准备服务并开始匹配
   useEffect(() => {
-    if (!installed) return;
+    if (!installed || !deviceEnabled) return;
 
     if (phase === "stopped") {
       if (startRequestedRef.current) return;
@@ -82,7 +88,7 @@ export function CreateRoom() {
     if (hostRequestedRef.current) return;
     hostRequestedRef.current = true;
     void host(savedName.trim() || undefined, publicNodes, lastRoomRef.current || undefined);
-  }, [installed, phase, state, start, host, savedName, publicNodes]);
+  }, [installed, deviceEnabled, phase, state, start, host, savedName, publicNodes]);
 
   const handleCancel = () => {
     // 取消匹配：把上游状态机复位（host-scanning → waiting），再回主页
@@ -99,6 +105,17 @@ export function CreateRoom() {
   const exceptionMessage = EXCEPTION_TEXT[exceptionType] ?? "";
   const failed = state === "exception";
   const waitingService = installed && (phase === "starting" || (phase === "running" && state === "waiting"));
+
+  // KoringDevice 服务关闭：Koring Link 不可用，直接展示统一门禁
+  if (!deviceEnabled) {
+    return (
+      <div className="grid h-full place-items-center p-6">
+        <div className="w-full max-w-[520px]">
+          <KoringDeviceRequired />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="grid h-full place-items-center p-6">

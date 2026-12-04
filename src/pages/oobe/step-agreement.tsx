@@ -133,8 +133,8 @@ export function OobeAgreement() {
         </label>
       </div>
 
-      {/* 同意协议后进入设备与版本校验 */}
-      <NextButton disabled={!agreed} onClick={() => navigate("oobe/check")} />
+      {/* 同意协议后选择是否开启 KoringDevice 服务，再进入设备/版本校验 */}
+      <NextButton disabled={!agreed} onClick={() => navigate("oobe/koring-device")} />
     </OobeLayout>
   );
 }

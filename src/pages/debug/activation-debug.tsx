@@ -33,6 +33,7 @@ interface CallLog {
 export function ActivationDebug() {
   const navigate = useRouteStore((s) => s.navigate);
   const activation = useConfigStore((s) => s.config.activation);
+  const koringDeviceEnabled = useConfigStore((s) => s.config.koringDevice?.enabled !== false);
   const setActivation = useConfigStore((s) => s.setActivation);
 
   const [env, setEnv] = useState<LauncherEnvInfo | null>(null);
@@ -127,6 +128,14 @@ export function ActivationDebug() {
             <p className="flex justify-between gap-4">
               <span className="text-muted-foreground shrink-0">界面版本</span>
               <span>{VERSION}</span>
+            </p>
+            <p className="flex justify-between gap-4">
+              <span className="text-muted-foreground shrink-0">KoringDevice 服务</span>
+              <span>
+                {koringDeviceEnabled
+                  ? "开启（会请求 /device/status 并校验黑名单）"
+                  : "关闭（仅上报 + 通知，不请求 /device/status）"}
+              </span>
             </p>
             <p className="flex justify-between gap-4">
               <span className="text-muted-foreground shrink-0">设备 uuid</span>

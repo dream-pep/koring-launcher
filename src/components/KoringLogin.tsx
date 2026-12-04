@@ -6,6 +6,8 @@ import {
   type KoringUser,
 } from "@/api/koring-auth";
 import { useKoringAuthStore } from "@/stores/koringAuthStore";
+import { useKoringDeviceEnabled } from "@/lib/koring-device";
+import { KoringDeviceRequired } from "@/components/KoringDeviceRequired";
 import { Loader2, CheckCircle2, Copy, ExternalLink } from "lucide-react";
 
 type Step = "loading" | "scan" | "polling" | "success" | "error";
@@ -25,6 +27,7 @@ export function KoringLogin({ onLoginSuccess }: KoringLoginProps) {
   /** 已自动打开过的授权链接，避免重复拉起浏览器（StrictMode 双挂载 / 重复渲染） */
   const autoOpenedRef = useRef("");
   const setUser = useKoringAuthStore((s) => s.setUser);
+  const deviceEnabled = useKoringDeviceEnabled();
 
   /**
    * 进入登录页 / 重新获取设备码后，直接打开浏览器授权页
@@ -45,8 +48,9 @@ export function KoringLogin({ onLoginSuccess }: KoringLoginProps) {
 
   useEffect(() => cleanup, [cleanup]);
 
-  // Auto-start on mount
+  // Auto-start on mount（设备服务关闭时不请求设备码、不轮询）
   useEffect(() => {
+    if (!deviceEnabled) return;
     let cancelled = false;
     (async () => {
       try {
@@ -66,7 +70,7 @@ export function KoringLogin({ onLoginSuccess }: KoringLoginProps) {
       }
     })();
     return () => { cancelled = true; cleanup(); };
-  }, []);
+  }, [deviceEnabled]);
 
   const startPolling = (deviceCode: string, expires: number, cancelled: boolean) => {
     setStep("polling");
@@ -124,6 +128,10 @@ export function KoringLogin({ onLoginSuccess }: KoringLoginProps) {
   const openVerify = () => {
     window.electronAPI?.openExternal(verifyUriComplete || verifyUri);
   };
+
+  if (!deviceEnabled) {
+    return <KoringDeviceRequired />;
+  }
 
   if (step === "loading") {
     return (

@@ -16,6 +16,7 @@ import {
   Globe,
   Network,
   Shield,
+  ShieldCheck,
   MessageSquareHeart,
   Heart,
   Code,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { useRouteStore } from "@/stores/routeStore";
 import { useDeveloperModeStore, refreshDeveloperMode } from "@/stores/developerModeStore";
+import { useConfigStore } from "@/stores/configStore";
 import { PageShell, type PageShellGroup } from "@/components/page-shell";
 import { SettingsAccountCard } from "@/components/account/SettingsAccountCard";
 
@@ -44,6 +46,7 @@ import { A11ySetting } from "./personalization/a11y";
 import { DownloadSetting } from "./network/download";
 import { EtherOnlineSetting } from "./network/ether-online";
 import { TawaOnlineSetting } from "./network/tawa-online";
+import { DeviceServiceSetting } from "./network/device-service";
 import { SecurityIdSetting } from "./network/security-id";
 import { FeedbackSetting } from "./other/feedback";
 import { SponsorSetting } from "./other/sponsor";
@@ -97,7 +100,8 @@ function buildMenuData(
         { key: "download", label: "下载", icon: <Download className={iconCls} />, content: <DownloadSetting /> },
         { key: "ether-online", label: "以太联机", icon: <Globe className={iconCls} />, content: <EtherOnlineSetting /> },
         { key: "tawa-online", label: "陶瓦联机", icon: <Network className={iconCls} />, content: <TawaOnlineSetting /> },
-        { key: "security-id", label: "KoringDevice 服务", icon: <Shield className={iconCls} />, content: <SecurityIdSetting /> },
+        { key: "device-service", label: "KoringDevice 服务", icon: <ShieldCheck className={iconCls} />, content: <DeviceServiceSetting /> },
+        { key: "security-id", label: "第三方认证", icon: <Shield className={iconCls} />, content: <SecurityIdSetting /> },
       ],
     },
     {
@@ -120,12 +124,17 @@ export function Setting() {
   const setSettingsSection = useRouteStore((s) => s.setSettingsSection);
   const [selected, setSelected] = useState(requestedSection ?? "home");
   const routeNavigate = useRouteStore((s) => s.navigate);
-  // 服务端下发的开发者模式（设备接口 data.developer_mode）；false 时隐藏「开发者选项」入口
+  // 服务端下发的开发者模式（设备接口 data.developer_mode）；false 时隐藏「开发者选项」入口。
+  // 关闭 KoringDevice 服务后不再做设备状态校验，也一并隐藏该入口。
   const developerMode = useDeveloperModeStore((s) => s.enabled);
+  const koringDeviceEnabled = useConfigStore((s) => s.config.koringDevice?.enabled !== false);
 
-  // 一次性消费目标分区，避免下次进入设置页仍停在该分区
+  // 消费目标分区（可能来自别的页面，也可能来自设置页内部的门禁组件）：
+  // 先切到目标子页，再清空一次性请求，避免下次进入仍停在该分区。
   useEffect(() => {
-    if (requestedSection) setSettingsSection(null);
+    if (!requestedSection) return;
+    setSelected(requestedSection);
+    setSettingsSection(null);
   }, [requestedSection, setSettingsSection]);
 
   // 进入设置页时按需复查一次（冷却 5 分钟，超时才真正发请求；见 developerModeStore）
@@ -133,7 +142,7 @@ export function Setting() {
     void refreshDeveloperMode();
   }, []);
 
-  const menuData = buildMenuData(setSelected, routeNavigate, developerMode, selected);
+  const menuData = buildMenuData(setSelected, routeNavigate, developerMode && koringDeviceEnabled, selected);
 
   return (
     <PageShell

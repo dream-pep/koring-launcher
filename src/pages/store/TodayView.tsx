@@ -14,7 +14,7 @@ export function TodayView() {
 
   return (
     <div className="flex min-h-full w-full flex-col items-center gap-4 px-8 pt-[11vh] pb-10">
-      <p className="text-[30px] text-muted-foreground">你今天要搜什么？</p>
+      <p className="text-[30px] text-muted-foreground">天公作美，搜点什么...</p>
 
       <form
         className="w-full max-w-[560px]"
