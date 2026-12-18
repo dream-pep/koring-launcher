@@ -28,6 +28,7 @@ import {
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
+  Trash2,
   Users,
   Wifi,
   type LucideIcon,
@@ -37,6 +38,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
 import { openPath } from "@/api/system";
+import { getImageCacheInfo, clearImageCache, type ImageCacheInfo } from "@/api/image";
+import { useConfirmDialogStore } from "@/stores/confirmDialogStore";
 import {
   scanStorage,
   onStorageProgress,
@@ -297,6 +300,10 @@ export function StorageSetting() {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
+  /** 图片缓存占用（远端图片代理落盘目录） */
+  const [imageCache, setImageCache] = useState<ImageCacheInfo | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
+  const openConfirm = useConfirmDialogStore((s) => s.openDialog);
 
   const scanningRef = useRef(false);
   const startedRef = useRef(false);
@@ -319,17 +326,50 @@ export function StorageSetting() {
     }
   }, []);
 
+  /** 读取图片缓存占用（与整盘扫描独立：只 stat 一个目录，几乎无成本） */
+  const refreshImageCache = useCallback(async () => {
+    try {
+      setImageCache(await getImageCacheInfo());
+    } catch {
+      setImageCache(null);
+    }
+  }, []);
+
+  /** 清理图片缓存：确认 → 删除 → 刷新占用 + 重新统计整盘 */
+  const handleClearImageCache = useCallback(() => {
+    if (!imageCache || imageCache.files === 0 || clearingCache) return;
+    openConfirm({
+      title: "清理图片缓存",
+      description: `将删除 ${formatBytes(imageCache.bytes)}（${imageCache.files} 个文件）的图片缓存。清理后新闻与商店封面会在下次显示时重新下载。`,
+      confirmLabel: "清理",
+      onConfirm: async () => {
+        setClearingCache(true);
+        try {
+          const result = await clearImageCache();
+          toast.success(`已清理 ${result.removed} 个文件，释放 ${formatBytes(result.freedBytes)}`);
+          await refreshImageCache();
+          void runScan();
+        } catch (e: unknown) {
+          toast.error(`清理失败：${e instanceof Error ? e.message : String(e)}`);
+        } finally {
+          setClearingCache(false);
+        }
+      },
+    });
+  }, [imageCache, clearingCache, openConfirm, refreshImageCache, runScan]);
+
   // 首次挂载自动统计一次（ref 防御 StrictMode 双触发；主进程另有并发去重兜底）
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
     void runScan();
+    void refreshImageCache();
     const unsub = onStorageProgress(setProgress);
     return () => {
       unsub();
       startedRef.current = false;
     };
-  }, [runScan]);
+  }, [runScan, refreshImageCache]);
 
   const openFolder = useCallback((target: string) => {
     openPath(target).catch((e: unknown) => {
@@ -614,6 +654,50 @@ export function StorageSetting() {
             </SettingCard>
           </section>
         )}
+
+        {/* 缓存清理：图片缓存（远端图片代理抓取、降采样后落盘的结果） */}
+        <section>
+          <SectionTitle icon={<Image className="size-3.5" />}>缓存清理</SectionTitle>
+          <SettingCard>
+            <div className="flex items-center gap-3">
+              <span
+                className="flex size-6 shrink-0 items-center justify-center rounded-md"
+                style={{ backgroundColor: `${TONE_BASE.cache}1f`, color: TONE_BASE.cache }}
+              >
+                <Image className="size-3.5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-medium text-foreground">图片缓存</div>
+                <div className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                  {imageCache
+                    ? `${formatBytes(imageCache.bytes)} · ${imageCache.files.toLocaleString()} 个文件`
+                    : "统计中…"}
+                  <span className="ml-2 text-muted-foreground/70">新闻 / 商店封面降采样后的本地缓存，超过 7 天未使用会自动清理</span>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!imageCache || imageCache.files === 0}
+                  onClick={() => imageCache && openFolder(imageCache.dir)}
+                >
+                  <FolderOpen className="size-3.5" />
+                  打开
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={clearingCache || !imageCache || imageCache.files === 0}
+                  onClick={handleClearImageCache}
+                >
+                  {clearingCache ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                  清理
+                </Button>
+              </div>
+            </div>
+          </SettingCard>
+        </section>
 
         {report && (
           <div className="min-w-0 truncate px-1 text-[11px] text-muted-foreground">

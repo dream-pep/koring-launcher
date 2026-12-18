@@ -35,6 +35,7 @@ export function BackgroundLayer() {
   const { type, image, images, video, intervalSec, blur, opacity } = useBackgroundStore();
   const parallax = useThemeStore((s) => s.parallax);
   const reduceMotion = useA11yStore((s) => s.reduceMotion);
+  const contentBlurOpacity = useA11yStore((s) => s.contentBlurOpacity);
   const route = useRouteStore((s) => s.current);
   const forceDisableContentBlur = useDevStore((s) => s.forceDisableContentBlur);
   const showContentBlur = route !== "home";
@@ -263,7 +264,9 @@ export function BackgroundLayer() {
     };
   }, [parallax, handleMouseMove]);
 
-  const contentBlur = showContentBlur && !forceDisableContentBlur;
+  // 内容模糊遮罩：透明度为 0 时遮罩本身不可见，却仍会给整层加上 blur(24px)，
+  // 白白生成一张全屏离屏纹理（显存/内存都按屏幕尺寸算）。因此只有真正可见时才启用滤镜。
+  const contentBlur = showContentBlur && !forceDisableContentBlur && contentBlurOpacity > 0;
 
   // 外层容器：定位/不透明度/模糊滤镜/视差变换；图片内容由内部双层承载
   const containerStyle = (): React.CSSProperties => {

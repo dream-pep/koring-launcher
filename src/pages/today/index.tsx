@@ -6,6 +6,7 @@ import { toast } from "@/lib/toast";
 import { getNews, getNewsTypes, NEWS_TYPES_CACHE_KEY, newsListCacheKey, type NewsEntry, type NewsListResult } from "@/api/news";
 import { CACHE_TTL, peek } from "@/lib/data-cache";
 import { Skeleton } from "@/components/ui/skeleton";
+import { RemoteImage } from "@/components/RemoteImage";
 
 /** 每次加载的条数（3 列布局下正好一行） */
 const PAGE_SIZE = 12;
@@ -81,11 +82,11 @@ const NewsCard = memo(function NewsCard({ entry }: NewsCardProps) {
     >
       <div className="relative aspect-[772/350] w-full overflow-hidden bg-foreground/[0.04] dark:bg-white/[0.04]">
         {entry.imageUrl ? (
-          <img
-            src={entry.imageUrl}
+          <RemoteImage
+            source={entry.imageUrl}
+            maxEdge={640}
             alt={entry.title}
             loading="lazy"
-            decoding="async"
             referrerPolicy="no-referrer"
             className="h-full w-full object-cover transition-[scale,transform] duration-300 ease-spring-soft group-hover:scale-[1.03]"
           />
@@ -147,10 +148,10 @@ const FeaturedNews = memo(function FeaturedNews({ entry }: FeaturedNewsProps) {
     >
       <div className="relative aspect-[772/350] w-full bg-foreground/[0.04] dark:bg-white/[0.04]">
         {image ? (
-          <img
-            src={image}
+          <RemoteImage
+            source={image}
+            maxEdge={1024}
             alt={entry.title}
-            decoding="async"
             referrerPolicy="no-referrer"
             className="h-full w-full object-cover transition-[scale,transform] duration-300 ease-spring-soft group-hover:scale-[1.02]"
           />

@@ -26,10 +26,12 @@ import { registerUpdateHandlers } from './handlers/update';
 import { registerForcedUpdateHandlers } from './handlers/forced-update';
 import { registerTerracottaHandlers } from './handlers/terracotta';
 import { registerStorageHandlers } from './handlers/storage';
+import { registerImageProxyHandlers } from './handlers/image-proxy';
+import { startImageCacheAutoSweep, stopImageCacheAutoSweep } from './core/image-proxy';
 import { terracottaService } from './core/terracotta';
 import { updateService } from './updater';
 import { saveConfig, configExists, getConfig, flushConfig, configPath } from './config';
-import { findCachedBackgroundRaw, optimizeBackgroundFile, recoverBackgroundFromDataUrl } from './core/background-image';
+import { findCachedBackgroundRaw, optimizeBackgroundFile, recoverBackgroundFromDataUrl, screenMaxEdge } from './core/background-image';
 import { registerResourceSchemePrivileges, registerResourceProtocol } from './resource-protocol';
 import {
   DEEP_LINK_PROTOCOL,
@@ -185,7 +187,7 @@ function migrateBackgroundDataUrlToPath(config: ReturnType<typeof getConfig>): v
     const userDataDir = app.getPath('userData');
     const raw = findCachedBackgroundRaw(userDataDir) ?? recoverBackgroundFromDataUrl(bg.image, userDataDir);
     if (!raw) return;
-    const result = optimizeBackgroundFile(raw, 4096);
+    const result = optimizeBackgroundFile(raw, screenMaxEdge());
     if (!result || !result.filePath) return;
     bg.image = result.filePath;
     saveConfig(config);
@@ -309,6 +311,7 @@ function registerAllHandlers() {
   registerForcedUpdateHandlers();
   registerTerracottaHandlers(win);
   registerStorageHandlers(win);
+  registerImageProxyHandlers();
 }
 
 app.whenReady().then(() => {
@@ -348,6 +351,9 @@ app.whenReady().then(() => {
   // 设备心跳：进程存活期间每 2 分钟 POST /device/report 上报一次本机信息
   // （保持 last_seen_at/report_count 新鲜；结果会广播给渲染端同步设备状态）
   startDeviceHeartbeat();
+
+  // 图片缓存自动清理（无开关）：启动 5 秒后删一次超过 7 天未使用的缓存，之后每 12 小时一次
+  startImageCacheAutoSweep();
 
   // 陶瓦联机：仅在 KoringDevice 服务开启时检查联机组件并拉起本地服务
   // （关闭服务后 Koring Link 不可用；失败只记日志，不影响启动器启动）
@@ -422,6 +428,7 @@ let terracottaQuitHandled = false;
 
 app.on('before-quit', (event) => {
   stopDeviceHeartbeat();
+  stopImageCacheAutoSweep();
 
   if (terracottaQuitHandled) return;
 

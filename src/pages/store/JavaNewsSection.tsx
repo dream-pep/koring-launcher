@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { toast } from "@/lib/toast";
 import { getNews, type NewsEntry } from "@/api/news";
 import { Skeleton } from "@/components/ui/skeleton";
+import { RemoteImage } from "@/components/RemoteImage";
 
 /** 只取 Java 版资讯 */
 const NEWS_TYPE = "Java";
@@ -122,11 +123,11 @@ export function JavaNewsSection() {
             >
               <div className="relative aspect-[772/350] w-full overflow-hidden bg-foreground/[0.04] dark:bg-white/[0.04]">
                 {entry.imageUrl ? (
-                  <img
-                    src={entry.imageUrl}
+                  <RemoteImage
+                    source={entry.imageUrl}
+                    maxEdge={640}
                     alt={entry.title}
                     loading="lazy"
-                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover transition-[scale,transform] duration-300 ease-spring-soft group-hover:scale-[1.03]"
                   />

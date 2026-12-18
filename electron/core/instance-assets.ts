@@ -163,8 +163,14 @@ function dirSizeBytes(dirPath: string): number {
   return total;
 }
 
-/** 用 nativeImage 生成缩略 dataURL；失败返回 null（静默，不阻断列表） */
-function makeThumbDataUrl(filePath: string, width: number): string | null {
+/**
+ * 用 nativeImage 生成缩略 dataURL；失败返回 null（静默，不阻断列表）。
+ * encode：
+ * - 'png'（默认）：保留透明通道（存档 icon.png 等）；
+ * - 'jpeg'：截图缩略图用。截图是不透明照片，JPEG 比 PNG 小一个数量级，
+ *   dataURL 会整段驻留渲染端（base64 + UTF-16），体积直接决定列表内存。
+ */
+function makeThumbDataUrl(filePath: string, width: number, encode: 'png' | 'jpeg' = 'png'): string | null {
   try {
     const image = nativeImage.createFromPath(filePath);
     if (image.isEmpty()) return null;
@@ -172,6 +178,13 @@ function makeThumbDataUrl(filePath: string, width: number): string | null {
     if (!size.width || !size.height) return null;
     // 只缩不放：小图保留原尺寸，避免无谓放大还撑大数据体积
     const thumb = size.width > width ? image.resize({ width, quality: 'good' }) : image;
+    if (encode === 'jpeg') {
+      const jpeg = thumb.toJPEG(82);
+      if (jpeg && jpeg.length > 0) {
+        return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
+      }
+      // JPEG 编码失败（极少数格式/颜色配置）时回退 PNG，保证缩略图仍可见
+    }
     const dataUrl = thumb.toDataURL();
     return dataUrl || null;
   } catch (e) {
@@ -534,7 +547,7 @@ export function listInstanceScreenshots(instancePath: string): ScreenshotInfo[] 
       filePath,
       sizeBytes: stat.size,
       mtime: Math.round(stat.mtimeMs),
-      thumbDataUrl: makeThumbDataUrl(filePath, SCREENSHOT_THUMB_WIDTH),
+      thumbDataUrl: makeThumbDataUrl(filePath, SCREENSHOT_THUMB_WIDTH, 'jpeg'),
     });
   }
 
