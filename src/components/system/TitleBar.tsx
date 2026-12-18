@@ -278,11 +278,11 @@ export function TitleBar({
           >
             {/* 液态玻璃选择器：SVG 位移折射 + 环形高光 + 镜面漂移（见 index.css .liquid-pill） */}
             <div
-              className="absolute left-0 h-[34px]"
+              className="absolute left-0 h-[30px]"
               style={{
-                // 34px 胶囊垂直居中：top 50% + 负半高（避免与 translateX 共用 transform）
+                // 30px 胶囊垂直居中：top 50% + 负半高（避免与 translateX 共用 transform）
                 top: "50%",
-                marginTop: -17,
+                marginTop: -15,
                 transform: `translateX(${indicator.left}px)`,
                 width: indicator.width,
                 transition: isDragging.current
@@ -326,7 +326,7 @@ export function TitleBar({
                   ref={(el) => { btnRefs.current[i] = el; }}
                   onClick={() => handleBtnClick(r.key)}
                   className={[
-                    "relative z-10 px-4 py-1 text-[13px] font-medium rounded-full transition-[scale,color,transform] duration-200 cursor-default active:scale-95",
+                    "relative z-10 px-3.5 py-0.5 text-[13px] font-medium rounded-full transition-[scale,color,transform] duration-200 cursor-default active:scale-95",
                     active
                       ? "text-foreground"
                       : "text-foreground/40 hover:text-foreground/60",

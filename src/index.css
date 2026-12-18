@@ -476,6 +476,21 @@
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* 连续设置卡片合并为一组，行间保留单条边框作为分隔线。 */
+.setting-card:has(+ .setting-card) {
+  margin-block-end: 0;
+  padding-block-end: 0.5rem;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.setting-card + .setting-card {
+  margin-block-start: 0;
+  padding-block-start: 0.5rem;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-top-width: 0;
+}
+
 /* ============================================
    PageShell 子页切换 — 方向由侧边栏条目顺序决定
    选择更靠下的条目：新页从下方进入、旧页向上退出；更靠上则镜像。

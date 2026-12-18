@@ -78,11 +78,11 @@ export const NOTIFICATION_BANNER_PRESETS: Record<
 };
 
 export const NOTIFICATION_CATEGORY_LABELS: Record<NotificationCategory, string> = {
-  touse: "使用通知",
+  touse: "通知",
   news: "公告",
-  update: "更新信息",
-  account: "账户通知",
-  ad: "宣传",
+  update: "更新",
+  account: "账户",
+  ad: "Koring Ad",
 };
 
 function presetIconName(

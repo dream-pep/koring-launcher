@@ -17,6 +17,8 @@ import {
   ChevronDown,
   ExternalLink,
   Pin,
+  ArrowDown,
+  Loader2,
 } from "lucide-react";
 import { useTaskStore } from "@/stores/taskStore";
 import { useTaskPanelStore } from "@/stores/taskPanelStore";
@@ -30,6 +32,7 @@ import {
   NotificationIconView,
 } from "@/components/notifications/presets";
 import { runNotificationAction } from "@/lib/notification-actions";
+import { refreshNotifications } from "@/lib/refresh-notifications";
 import { useRouteStore } from "@/stores/routeStore";
 import { useA11yStore } from "@/stores/a11yStore";
 import { Button } from "@/components/ui/button";
@@ -59,6 +62,11 @@ const exitTransition = { duration: 0.16, ease: EASE_IN };
 
 // 分区/空态整体进出场
 const blockTransition = { duration: 0.22, ease: EASE_OUT };
+
+// 通知中心下拉刷新
+const PULL_REFRESH_THRESHOLD = 56;
+const PULL_REFRESH_MAX = 96;
+const PULL_REFRESH_HOLD = 52;
 
 // 分区标题（右侧可带数量徽标）
 function SectionHeader({
@@ -348,6 +356,27 @@ export function TaskPanel() {
   // 历史任务记录默认折叠；每次打开面板都回到折叠态
   const [historyOpen, setHistoryOpen] = useState(false);
 
+  // 下拉刷新（在滚动到顶部时继续向下拉）
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [pullDistance, setPullDistance] = useState(0);
+  const pullDistanceRef = useRef(0);
+  const [pulling, setPulling] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshingRef = useRef(false);
+  const pullStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  // 收起面板时清理未完成的下拉手势，避免下次打开残留下拉距离
+  useEffect(() => {
+    if (open) return;
+    pullStartRef.current = null;
+    setPulling(false);
+    if (!refreshingRef.current) {
+      pullDistanceRef.current = 0;
+      setPullDistance(0);
+    }
+  }, [open]);
+
   // 页面发生跳转（navigate / goBack / 通知里的页面或功能跳转）时，自动收起侧边通知中心。
   useEffect(() => {
     return useRouteStore.subscribe((state, prev) => {
@@ -421,6 +450,108 @@ export function TaskPanel() {
     clearHistory();
   }, [clearHistory]);
 
+  const startPull = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (refreshingRef.current) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const el = scrollRef.current;
+    if (!el || el.scrollTop > 0) return;
+    pullStartRef.current = { x: event.clientX, y: event.clientY, active: false };
+  };
+
+  const movePull = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const start = pullStartRef.current;
+    if (!start || refreshingRef.current) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    if (el.scrollTop > 0) {
+      pullStartRef.current = null;
+      setPulling(false);
+      pullDistanceRef.current = 0;
+      setPullDistance(0);
+      return;
+    }
+    const dy = event.clientY - start.y;
+    const dx = event.clientX - start.x;
+    if (!start.active) {
+      if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) {
+        pullStartRef.current = null;
+        return;
+      }
+      start.active = true;
+      setPulling(true);
+    }
+    const distance = Math.min(PULL_REFRESH_MAX, Math.max(0, dy * 0.5));
+    pullDistanceRef.current = distance;
+    setPullDistance(distance);
+  };
+
+  const finishPull = () => {
+    const start = pullStartRef.current;
+    pullStartRef.current = null;
+    setPulling(false);
+    if (!start?.active) {
+      pullDistanceRef.current = 0;
+      setPullDistance(0);
+      return;
+    }
+    suppressClickRef.current = true;
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
+
+    if (refreshingRef.current || pullDistanceRef.current < PULL_REFRESH_THRESHOLD) {
+      pullDistanceRef.current = 0;
+      setPullDistance(0);
+      return;
+    }
+
+    refreshingRef.current = true;
+    setRefreshing(true);
+    pullDistanceRef.current = PULL_REFRESH_HOLD;
+    setPullDistance(PULL_REFRESH_HOLD);
+    void refreshNotifications()
+      .catch(() => undefined)
+      .finally(() => {
+        refreshingRef.current = false;
+        setRefreshing(false);
+        pullDistanceRef.current = 0;
+        setPullDistance(0);
+      });
+  };
+
+  const cancelPull = () => {
+    pullStartRef.current = null;
+    setPulling(false);
+    if (refreshingRef.current) return;
+    pullDistanceRef.current = 0;
+    setPullDistance(0);
+  };
+
+  // 在滚动区域外松开指针也能正确结束下拉（全局 pointerup 兜底）
+  useEffect(() => {
+    const handleUp = () => {
+      if (pullStartRef.current) finishPull();
+    };
+    const handleCancel = () => {
+      if (pullStartRef.current) cancelPull();
+    };
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleCancel);
+    return () => {
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleCancel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleScrollClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!suppressClickRef.current) return;
+    suppressClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   if (!mounted) return null;
 
   // 任务分组
@@ -445,7 +576,7 @@ export function TaskPanel() {
         aria-label="通知中心"
         className={clsx(
           // 圆角卡片浮起：四周留出间距，不贴边
-          "fixed right-4 top-[52px] bottom-4 w-[380px] z-[90] flex flex-col overflow-hidden",
+          "fixed right-4 top-[52px] bottom-4 w-[440px] max-w-[calc(100vw-2rem)] z-[90] flex flex-col overflow-hidden",
           "rounded-2xl",
           // 与启动游戏按钮一致的模糊磨砂背景（blur 值很小，配合 will-change 不拖慢动画）
           "bg-background/60 backdrop-blur-[5px]",
@@ -502,7 +633,43 @@ export function TaskPanel() {
         </header>
 
         {/* 内容区：所有分区块统一走 AnimatePresence，条目退出动画播完再移除 */}
-        <div className="relative flex-1 overflow-y-auto scroll-area">
+        <div
+          ref={scrollRef}
+          className="relative flex-1 overflow-y-auto scroll-area"
+          style={{ overscrollBehavior: "contain" }}
+          onPointerDown={startPull}
+          onPointerMove={movePull}
+          onPointerUp={finishPull}
+          onPointerCancel={cancelPull}
+          onClickCapture={handleScrollClickCapture}
+        >
+          {/* 下拉刷新提示：height 由下拉距离驱动，松手过阈值后进入刷新态 */}
+          <div
+            className={clsx(
+              "flex items-center justify-center gap-1.5 overflow-hidden text-[11px] text-muted-foreground",
+              !pulling && "transition-[height] duration-200 ease-out"
+            )}
+            style={{ height: pullDistance }}
+            aria-hidden={pullDistance === 0 && !refreshing}
+          >
+            {refreshing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ArrowDown
+                className="h-3.5 w-3.5 transition-transform duration-200"
+                style={{
+                  transform: pullDistance >= PULL_REFRESH_THRESHOLD ? "rotate(180deg)" : undefined,
+                }}
+              />
+            )}
+            <span>
+              {refreshing
+                ? "正在刷新…"
+                : pullDistance >= PULL_REFRESH_THRESHOLD
+                  ? "松开刷新"
+                  : "下拉刷新"}
+            </span>
+          </div>
           <div className="px-4 py-4">
             <div className="flex flex-col gap-5">
               <AnimatePresence initial={false}>
