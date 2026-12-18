@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { useRouteStore } from "@/stores/routeStore";
 import { useConfigStore } from "@/stores/configStore";
-import { useNoticeStore } from "@/stores/noticeStore";
+import { useNotificationStore } from "@/stores/notificationStore";
 import { useDeveloperModeStore, refreshDeveloperMode } from "@/stores/developerModeStore";
 import {
   launcherStartupCheck,
@@ -17,34 +17,6 @@ type Phase = "checking" | "ok" | "blocked" | "upgrade" | "error";
 
 /** 「重试」最小间隔：避免连点/重挂载把 device_service 的共享限流桶打满 */
 const MIN_RETRY_INTERVAL_MS = 1500;
-
-/** 启动公告：常驻通知（不自动消失，需用户看到并处理；文档 §6.2 的公告语义） */
-function showNotification(n: LauncherNotification) {
-  const text = [n.publisher ? `${n.publisher}` : "", n.content ?? ""].filter(Boolean).join(" · ");
-  const options = {
-    // 固定 id 只用于同一次启动内去重（渲染进程每次启动都会重新挂载 → 每次启动都会弹）
-    id: `startup-notice:${n.id}`,
-    description: text || undefined,
-    // 常驻 + 可关闭：公告不能被自动收起，但必须给用户关闭/处理入口
-    duration: Infinity,
-    closeButton: true,
-    action: n.link_url
-      ? { label: "查看详情", onClick: () => window.electronAPI?.openExternal(n.link_url as string) }
-      : undefined,
-  };
-  // 保留级别配色语义：危险/漏洞 → error，警告 → warning，其余 → info
-  switch (n.level) {
-    case "danger":
-    case "vulnerability":
-      toast.error(n.title, options);
-      break;
-    case "warning":
-      toast.warning(n.title, options);
-      break;
-    default:
-      toast.info(n.title, options);
-  }
-}
 
 /**
  * 启动通知 + 激活门禁（全局，RootLayout 挂载）。
@@ -93,7 +65,7 @@ export function ActivationGate() {
       const data = await launcherStartupCheck(force);
       setResult(data);
 
-      // ---- 通知：每次启动都展示（设备维度 + 版本维度） ----
+      // ---- 通知 v2：交给 notificationStore（弹窗等待 display_seconds 后进入通知中心） ----
       const seen = new Set<string>();
       const all = [
         ...(data.device.data?.notifications ?? []),
@@ -104,10 +76,8 @@ export function ActivationGate() {
         if (!n?.id || seen.has(n.id)) continue;
         seen.add(n.id);
         unique.push(n);
-        showNotification(n);
       }
-      // 同步到全局通知 store，供右侧任务/通知面板展示（系统通知）
-      useNoticeStore.getState().setSystemNotices(unique);
+      useNotificationStore.getState().ingest(unique);
       if (!data.device.ok && data.device.error) {
         toast.warning("设备校验未完成", { description: data.device.error, duration: 8000, closeButton: true });
       }
@@ -225,6 +195,10 @@ export function ActivationGate() {
   useEffect(() => {
     return onLauncherDeviceHeartbeat(({ status }) => {
       useDeveloperModeStore.getState().apply(status.developer_mode === true);
+      // 心跳响应也带最新通知：合并进通知 store（已进入过中心的通知不会再次弹出）
+      if (Array.isArray(status.notifications) && status.notifications.length > 0) {
+        useNotificationStore.getState().ingest(status.notifications);
+      }
       // 心跳仍然上报，但「关闭 KoringDevice 服务」或 OOBE 选择完成前不做黑名单判定，
       // 因此服务端返回 blacklisted 也不跳设备异常页。
       if (status.blacklisted && deviceEnabled && !oobePending) {

@@ -194,6 +194,8 @@ class UpdateService {
   private expectedSize = 0;
   /** 当前更新通道（woker 慢走 / runner 跑步；从配置读取，可运行时切换） */
   private channelKey: UpdateChannelKey = 'woker';
+  /** 更新来源偏好：account（默认，Account 优先、失败回落 GitHub）/ github */
+  private sourcePreference: 'account' | 'github' = 'account';
 
   init(listener: (payload: UpdateStatusPayload) => void): void {
     this.listener = listener;
@@ -210,6 +212,8 @@ class UpdateService {
     if (persistedChannel && UPDATE_CHANNELS.some((c) => c.key === persistedChannel)) {
       this.channelKey = persistedChannel as UpdateChannelKey;
     }
+    const persistedPreference = getConfig().update?.sourcePreference;
+    this.sourcePreference = persistedPreference === 'github' ? 'github' : 'account';
 
     // 应用能启动即说明上次安装已完成/已结束，清理持久化的进行中状态
     const persisted = getConfig().update;
@@ -417,6 +421,104 @@ class UpdateService {
     return this.buildPayload();
   }
 
+  /** 当前 UpdateState（给 async 流程避开 TS 对 this.state 的过度收窄） */
+  private currentState(): UpdateState {
+    return this.state;
+  }
+
+  /** 当前更新来源偏好 */
+  getSourcePreference(): 'account' | 'github' {
+    return this.sourcePreference;
+  }
+
+  /** 切换更新来源偏好（持久化，下次检查生效） */
+  setSourcePreference(preference: string): UpdateStatusPayload {
+    if (preference !== 'account' && preference !== 'github') {
+      log.warn(`[updater] 未知更新来源偏好: ${preference}`);
+      return this.buildPayload();
+    }
+    if (this.sourcePreference === preference) return this.buildPayload();
+    this.sourcePreference = preference;
+    try {
+      updateConfig({ update: { sourcePreference: preference } });
+    } catch (e) {
+      log.warn('[updater] 更新来源偏好写入配置失败:', e);
+    }
+    log.info(`[updater] 更新来源偏好 → ${preference}`);
+    this.emit();
+    return this.buildPayload();
+  }
+
+  /**
+   * 尝试通过 Account 更新接口检查更新（默认首选项）。
+   * 返回 true 表示已得出确定结论（可用/无更新），不再走 GitHub；
+   * 返回 false 表示 Account 源不可用/出错，调用方应回落原有 GitHub 多源流程。
+   */
+  private async checkViaAccount(
+    allowPrerelease: boolean,
+    preferredVersion?: string
+  ): Promise<boolean> {
+    let info: Awaited<ReturnType<typeof import('./core/launcher-api').fetchLauncherUpdateInfo>>;
+    try {
+      // 动态 import：launcher-api 依赖本文件的 compareVersionTags，避免顶层循环依赖。
+      const { fetchLauncherUpdateInfo } = await import('./core/launcher-api');
+      info = await fetchLauncherUpdateInfo({
+        channel: allowPrerelease ? 'beta' : 'stable',
+        preferredVersion: preferredVersion ?? null,
+      });
+    } catch (e) {
+      log.warn(`[updater] Account 更新源检查失败，回落 GitHub：${String((e as Error)?.message ?? e)}`);
+      return false;
+    }
+
+    if (!info?.release || !info.download?.feed_url) {
+      log.info('[updater] Account 更新源：没有可用更新');
+      this.state = 'not-available';
+      this.version = undefined;
+      this.error = undefined;
+      this.emit();
+      return true;
+    }
+
+    const version = info.release.version;
+    if (!version || !this.isNewerCandidate(this.currentVersion, version)) {
+      log.info(`[updater] Account 更新源：${version || '未知版本'} 不是 ${this.currentVersion} 的新版本`);
+      this.state = 'not-available';
+      this.version = undefined;
+      this.error = undefined;
+      this.emit();
+      return true;
+    }
+
+    try {
+      log.info(
+        `[updater] Account 更新源命中 ${version}（source=${info.download.source}` +
+          `${info.download.mirror ? `, mirror=${info.download.mirror.name}` : ''}）`
+      );
+      autoUpdater.setFeedURL({ provider: 'generic', url: info.download.feed_url });
+      autoUpdater.allowPrerelease = allowPrerelease;
+      autoUpdater.channel = 'latest';
+      this.source =
+        info.download.source === 'accelerator' && info.download.mirror?.name
+          ? `account:${info.download.mirror.name}`
+          : 'account';
+      this.state = 'checking';
+      this.emit();
+      await autoUpdater.checkForUpdates();
+      this.correctAvailability();
+      // autoUpdater 的事件回调会改 state，TS 看不到；通过 getter 读出来避免被流分析收窄。
+      const afterState: UpdateState = this.currentState();
+      if (afterState === 'available' || afterState === 'not-available') {
+        return true;
+      }
+      log.warn(`[updater] Account 更新源未得出确定结论（state=${afterState}），回落 GitHub`);
+      return false;
+    } catch (e) {
+      log.warn(`[updater] Account 更新源 feed 检查失败，回落 GitHub：${String((e as Error)?.message ?? e)}`);
+      return false;
+    }
+  }
+
   /**
    * 测试用：覆盖当前识别到的版本号（影响 update:getState 与后续更新检查的比对）。
    * 传入非法版本时忽略并返回当前状态。
@@ -506,6 +608,18 @@ class UpdateService {
     const allowPrerelease = getChannelDef(this.channelKey).allowPrerelease;
     this.state = 'checking';
     this.emit();
+
+    // 首选项：先通过 Account 更新接口（可带设备/用户定向的加速链接）；失败再回落 GitHub。
+    if (this.sourcePreference === 'account') {
+      const handledByAccount = await this.checkViaAccount(allowPrerelease, preferredVersion);
+      if (handledByAccount) {
+        this.suppressErrors = false;
+        return this.buildPayload();
+      }
+      log.warn('[updater] Account 更新源不可用，回落原有 GitHub / 加速源流程');
+      this.state = 'checking';
+      this.emit();
+    }
 
     const sources: { label: string; base: string }[] = [
       { label: 'github', base: '' },

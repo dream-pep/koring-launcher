@@ -10,10 +10,13 @@ import { ServiceStatusBadge } from "@/components/system/ServiceStatusBadge";
 import { Button } from "@/components/ui/button";
 import {
   getUpdateChannels,
+  getUpdateSourcePreference,
   getUpdateState,
   onUpdateStatus,
   setUpdateChannel,
+  setUpdateSourcePreference,
   type UpdateChannelDef,
+  type UpdateSourcePreference,
 } from "@/api/update";
 import { toast } from "@/lib/toast";
 import { getDeviceId, type DeviceIdentity } from "@/api/system";
@@ -90,6 +93,8 @@ export function AboutSetting(_props: AboutSettingProps) {
   // 更新通道（下拉框，选项来自主进程通道注册表）
   const [channels, setChannels] = useState<UpdateChannelDef[]>([]);
   const [activeChannel, setActiveChannel] = useState("woker");
+  // 更新来源偏好：account（默认，Account 优先、失败回落 GitHub）/ github
+  const [sourcePreference, setSourcePreference] = useState<UpdateSourcePreference>("account");
 
   useEffect(() => {
     getUpdateChannels()
@@ -106,8 +111,23 @@ export function AboutSetting(_props: AboutSettingProps) {
         if (s.channel) setActiveChannel(s.channel);
       })
       .catch(() => {});
+    getUpdateSourcePreference()
+      .then((preference) => setSourcePreference(preference === "github" ? "github" : "account"))
+      .catch(() => {});
     return unsub;
   }, []);
+
+  const handleSourceToggle = async (preferAccount: boolean) => {
+    const next: UpdateSourcePreference = preferAccount ? "account" : "github";
+    if (next === sourcePreference) return;
+    try {
+      await setUpdateSourcePreference(next);
+      setSourcePreference(next);
+      toast.success("更新来源已切换，下次检查更新生效");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const handleChannelChange = async (key: unknown) => {
     if (typeof key !== "string" || !key || key === activeChannel) return;
@@ -237,6 +257,14 @@ export function AboutSetting(_props: AboutSettingProps) {
                   </Select.Popover>
                 </Select.Root>
               </SettingRow>
+            </SettingCard>
+            <SettingCard>
+              <SettingSwitch
+                label="优先通过 Account 获取更新"
+                desc="默认先请求 Account 更新接口（可按设备/账户返回加速下载地址）；不可用时自动回落 GitHub。关闭后只走原有 GitHub 流程"
+                checked={sourcePreference === "account"}
+                onChange={(value) => void handleSourceToggle(value)}
+              />
             </SettingCard>
           </div>
         </div>

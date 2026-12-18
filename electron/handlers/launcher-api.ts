@@ -6,6 +6,7 @@
  */
 import electron from 'electron';
 import {
+  accountNotifications,
   apiBase,
   deviceCheck,
   deviceNotifications,
@@ -113,6 +114,16 @@ export function registerLauncherApiHandlers() {
     try {
       const { uuid } = getSmbiosUuid();
       return { success: true, data: await deviceNotifications(uuid), error: null };
+    } catch (e: unknown) {
+      return fail(e);
+    }
+  });
+
+  /** 当前登录账号的通知箱（通知 v2 的 account 类别） */
+  ipcMain.handle('launcher-api:account-notifications', async (_event, payload?: { limit?: number }) => {
+    try {
+      const limit = Math.max(1, Math.min(200, Number(payload?.limit) || 50));
+      return { success: true, data: await accountNotifications(limit), error: null };
     } catch (e: unknown) {
       return fail(e);
     }

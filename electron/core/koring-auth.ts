@@ -1,9 +1,11 @@
 import * as fs from 'fs';
 import * as https from 'https';
 import * as path from 'path';
+import { randomUUID } from 'node:crypto';
 import electron from 'electron';
 import { createLogger } from './logger';
 import { getEnv, getEnvBase } from './env';
+import { verifySignedApiResponse } from './api-signing';
 import { readSecureJson, writeSecureJson } from './secure-store';
 
 const { app } = electron;
@@ -63,6 +65,7 @@ function postForm(url: string, data: Record<string, string>): Promise<any> {
     const params = new URLSearchParams(data);
     const body = params.toString().replace(/\+/g, '%20');
     const urlObj = new URL(url);
+    const requestId = randomUUID();
     log.info(`[koring-auth] POST ${url}`);
     log.info(`[koring-auth] body: ${body}`);
     const req = https.request(
@@ -74,12 +77,33 @@ function postForm(url: string, data: Record<string, string>): Promise<any> {
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
           'Content-Length': Buffer.byteLength(body),
+          'X-Koring-Request-Id': requestId,
         },
       },
       (res) => {
-        let raw = '';
-        res.on('data', (chunk) => (raw += chunk));
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
         res.on('end', () => {
+          const rawBytes = Buffer.concat(chunks);
+          // 与 launcher-api.request() 相同的验签：OIDC 三个端点同样由 Account 签名。
+          const verdict = verifySignedApiResponse({
+            method: 'POST',
+            url: `${urlObj.origin}${urlObj.pathname}${urlObj.search}`,
+            status: res.statusCode ?? 0,
+            getHeader: (name) => {
+              const value = res.headers[name.toLowerCase()];
+              return Array.isArray(value) ? value.join(', ') : (value ?? null);
+            },
+            body: rawBytes,
+            requestId,
+          });
+          if (!verdict.ok) {
+            log.warn(`[koring-auth] ${url} 响应验签失败：${verdict.code} ${verdict.message}`);
+            reject(new Error(verdict.message));
+            return;
+          }
+
+          const raw = rawBytes.toString('utf8');
           log.info(`[koring-auth] response (${res.statusCode}): ${raw}`);
           try {
             const parsed = JSON.parse(raw);

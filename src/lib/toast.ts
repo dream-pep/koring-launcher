@@ -47,7 +47,7 @@ function recordToast(type: ToastRecord["type"], message: ToastMessage, options?:
   const text = typeof message === "string" ? message : "（富文本通知）";
   const description = typeof options?.description === "string" ? options.description : undefined;
   const rawId = options?.id;
-  // 系统通知已在 noticeStore.systemNotices 中展示，这里不再写入交互历史
+  // 系统通知由 notificationStore（通知 v2）管理，这里不写入交互历史
   if (rawId !== undefined && rawId !== null) {
     const idText = String(rawId);
     if (SYSTEM_NOTICE_PREFIXES.some((prefix) => idText.startsWith(prefix))) return;

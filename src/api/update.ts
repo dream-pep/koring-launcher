@@ -110,6 +110,19 @@ export const getUpdateChannels = (): Promise<UpdateChannelDef[]> =>
 export const setUpdateChannel = (channel: string): Promise<UpdateStatusPayload> =>
   ipcInvoke<UpdateStatusPayload>("update:setChannel", { channel });
 
+/** 更新来源偏好：account=Account 优先（失败回落 GitHub），github=只走原 GitHub 流程 */
+export type UpdateSourcePreference = "account" | "github";
+
+/** 查询当前更新来源偏好 */
+export const getUpdateSourcePreference = (): Promise<UpdateSourcePreference> =>
+  ipcInvoke<UpdateSourcePreference>("update:getSourcePreference");
+
+/** 切换更新来源偏好（持久化，下次检查更新生效） */
+export const setUpdateSourcePreference = (
+  preference: UpdateSourcePreference
+): Promise<UpdateStatusPayload> =>
+  ipcInvoke<UpdateStatusPayload>("update:setSourcePreference", { preference });
+
 /** 开发者工具：设置测试版本号（覆盖当前识别版本） */
 export const setTestVersion = (version: string): Promise<UpdateStatusPayload> =>
   ipcInvoke<UpdateStatusPayload>("update:setTestVersion", { version });

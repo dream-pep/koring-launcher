@@ -109,6 +109,24 @@ export function registerUpdateHandlers() {
     }
   });
 
+  // 更新来源偏好：account（Account 优先，失败回落 GitHub）/ github
+  ipcMain.handle('update:getSourcePreference', () => {
+    try {
+      return { success: true, data: updateService.getSourcePreference(), error: null };
+    } catch (e: unknown) {
+      return { success: false, data: null, error: String(e) };
+    }
+  });
+
+  ipcMain.handle('update:setSourcePreference', (_event, payload?: { preference?: string }) => {
+    try {
+      const state = updateService.setSourcePreference(payload?.preference ?? '');
+      return { success: true, data: state, error: null };
+    } catch (e: unknown) {
+      return { success: false, data: null, error: String(e) };
+    }
+  });
+
   // 开发者工具：设置测试版本号（覆盖当前识别版本）
   ipcMain.handle('update:setTestVersion', (_event, payload?: { version?: string }) => {
     try {

@@ -18,9 +18,11 @@
  * 因此启动检查做了进程内缓存，且不做任何高频轮询。
  */
 import electron from 'electron';
+import { randomUUID } from 'node:crypto';
 import { createLogger } from './logger';
 import { getEnv, getEnvBase } from './env';
-import { getOsInfo, getSmbiosUuid, type SmbiosUuidSource } from './device-id';
+import { verifySignedApiResponse } from './api-signing';
+import { getDeviceType, getOsInfo, getSmbiosUuid, type SmbiosUuidSource } from './device-id';
 import { readKoringAuth, refreshAccessToken, saveKoringAuth } from './koring-auth';
 import { KORING_DEVICE_REQUIRED_MESSAGE, isKoringDeviceServiceEnabled } from './koring-device';
 import { getConfig } from '../config';
@@ -68,12 +70,37 @@ export function apiBase(): string {
 
 // ==================== 数据结构 ====================
 
-/** 通知对象（设备通知与版本通知结构完全一致，见文档 §6.2） */
+export type NotificationCategory = 'touse' | 'news' | 'update' | 'account' | 'ad';
+export interface NotificationMediaRef {
+  type: 'preset' | 'url';
+  value: string;
+}
+export interface NotificationActionRef {
+  type: 'link' | 'page' | 'feature';
+  value: string;
+}
+
+/**
+ * 通知 v2（设备通知与版本通知结构一致）。
+ * 旧服务/旧数据可能没有 v2 字段，读取方需按默认值兜底。
+ */
 export interface LauncherNotification {
   id: string;
-  /** info | warning | danger | vulnerability | event */
-  level: string;
+  /** touse | news | update | account | ad */
+  category?: NotificationCategory;
+  notified_at?: string;
   title: string;
+  summary?: string;
+  icon?: NotificationMediaRef | null;
+  action?: NotificationActionRef | null;
+  is_progress?: boolean;
+  is_pinned?: boolean;
+  is_deletable?: boolean;
+  display_seconds?: number;
+  banner?: NotificationMediaRef | null;
+  read?: boolean;
+  /** 旧字段（兼容）：info | warning | danger | vulnerability | event */
+  level?: string;
   publisher?: string;
   published_at?: string;
   content?: string;
@@ -98,6 +125,7 @@ export interface DeviceStatusData {
   recorded: boolean;
   device_id?: string;
   smbios_uuid?: string;
+  device_type?: 'windows' | 'macos' | 'linux' | 'none';
   os?: string | null;
   os_version?: string | null;
   timezone?: string | null;
@@ -189,6 +217,8 @@ export interface DeviceReportPayload {
   country?: string;
   language?: string;
   app_version?: string;
+  /** 设备类型（迁移 0028）：windows / macos / linux / none */
+  device_type?: 'windows' | 'macos' | 'linux' | 'none';
 }
 
 // ==================== 错误 ====================
@@ -237,6 +267,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   const method = options.method ?? 'GET';
   const started = Date.now();
+  const requestId = randomUUID();
   let res: Response;
   try {
     res = await fetch(url.toString(), {
@@ -244,6 +275,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       headers: {
         'X-API-Key': key,
         Accept: 'application/json',
+        // 服务端把它绑定进响应签名并回写；用于防止响应被跨请求重放。
+        'X-Koring-Request-Id': requestId,
         ...(options.bearer ? { Authorization: `Bearer ${options.bearer}` } : {}),
         ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
@@ -256,7 +289,29 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     throw new LauncherApiError('network_error', `无法连接校验服务（${reason}），请检查网络后重试`);
   }
 
-  const raw = await res.text().catch(() => '');
+  let rawBytes: Buffer;
+  try {
+    rawBytes = Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    log.warn(`[launcher-api] ${method} ${path} 读取响应失败：${String(e)}`);
+    throw new LauncherApiError('invalid_response', `校验服务响应读取失败（HTTP ${res.status}）`, res.status);
+  }
+
+  // 先验签，再解析 / 使用数据：签名不通过的响应一律按失败处理（包括错误信封）。
+  const verdict = verifySignedApiResponse({
+    method,
+    url: res.url || url.toString(),
+    status: res.status,
+    getHeader: (name) => res.headers.get(name),
+    body: rawBytes,
+    requestId,
+  });
+  if (!verdict.ok) {
+    log.warn(`[launcher-api] ${method} ${path} 响应验签失败：${verdict.code} ${verdict.message}`);
+    throw new LauncherApiError(verdict.code, verdict.message, res.status);
+  }
+
+  const raw = rawBytes.toString('utf8');
   let json: unknown = null;
   try {
     json = raw ? JSON.parse(raw) : null;
@@ -319,6 +374,7 @@ export function collectDeviceReportPayload(uuid: string): DeviceReportPayload {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
     language: app.getLocale() || undefined,
     app_version: app.getVersion() || undefined,
+    device_type: getDeviceType(),
   };
 
   // country 必须是 ISO-3166 alpha-2，不合法就不上报该字段（服务端会 400）
@@ -602,6 +658,68 @@ export async function versionPolicy(version?: string): Promise<VersionPolicyResu
   };
 }
 
+// ==================== 更新接口（Account 优先） ====================
+
+export interface LauncherUpdateAsset {
+  name: string;
+  size: number;
+  download_url: string | null;
+}
+
+export interface LauncherUpdateInfo {
+  checked_at: string;
+  current_version: string;
+  channel: 'stable' | 'beta';
+  update_available: boolean;
+  release: {
+    version: string;
+    tag: string;
+    name?: string | null;
+    channel?: string | null;
+    prerelease?: boolean;
+    published_at?: string | null;
+    html_url?: string | null;
+    notes?: string | null;
+    assets: LauncherUpdateAsset[];
+  } | null;
+  download: {
+    source: 'default' | 'accelerator';
+    mirror: { id: string; name: string } | null;
+    feed_url: string;
+    assets: Array<{ name: string; size: number; download_url: string }>;
+  } | null;
+}
+
+/**
+ * GET /api/v1/launcher/update —— 通过 Account 查更新（优先来源）。
+ * 带上本机 UUID（设备定向）与已登录的 Koring access_token（用户定向）；
+ * 该接口默认返回 GitHub release 原生地址，命中加速规则时返回加速后的 feed / 资产地址。
+ */
+export async function fetchLauncherUpdateInfo(params: {
+  version?: string;
+  channel?: 'stable' | 'beta';
+  preferredVersion?: string | null;
+} = {}): Promise<LauncherUpdateInfo> {
+  const current = params.version?.trim() || app.getVersion();
+  const { uuid } = getSmbiosUuid();
+  let bearer: string | undefined;
+  try {
+    bearer = readKoringAuth()?.access_token?.trim() || undefined;
+  } catch {
+    bearer = undefined;
+  }
+
+  return request<LauncherUpdateInfo>('/api/v1/launcher/update', {
+    query: {
+      version: current,
+      channel: params.channel ?? 'stable',
+      uuid: uuid || undefined,
+      preferred_version: params.preferredVersion?.trim() || undefined,
+    },
+    bearer,
+  });
+}
+
 // ==================== 启动检查 ====================
 
 let startupCache: {
@@ -760,6 +878,28 @@ async function withKoringToken<T>(call: (token: string) => Promise<T>): Promise<
     saveKoringAuth(refreshed);
     token = refreshed.access_token;
     return call(token);
+  }
+}
+
+/**
+ * 当前账号的通知箱（通知 v2 的 account 类别）。
+ * 未登录 / 服务关闭返回空数组；其它错误由调用方忽略或提示。
+ */
+export async function accountNotifications(limit = 50): Promise<LauncherNotification[]> {
+  if (!isKoringDeviceServiceEnabled()) return [];
+  if (!koringAccessToken()) return [];
+
+  try {
+    const data = await withKoringToken((token) =>
+      request<{ items?: LauncherNotification[] }>('/api/v1/account/notifications', {
+        query: { limit: String(limit) },
+        bearer: token,
+      }),
+    );
+    return data?.items ?? [];
+  } catch (e) {
+    if (e instanceof LauncherApiError && e.code === 'auth_required') return [];
+    throw e;
   }
 }
 

@@ -18,6 +18,7 @@ import { Setting } from "./pages/setting";
 import { SettingLogin } from "./pages/setting/login";
 import { AccountPage } from "./pages/account";
 import { TaskQueue } from "./pages/task-queue";
+import { NotificationCenter } from "./pages/notifications";
 import { Store } from "./pages/store";
 import { InstancePage } from "./pages/instance";
 import { UpdatePage } from "./pages/update";
@@ -83,6 +84,7 @@ const pageMap = {
   account: AccountPage,
   gallery: InstancePage,
   "task-queue": TaskQueue,
+  notifications: NotificationCenter,
   update: UpdatePage,
   "forced-update": ForcedUpdate,
   "device-blocked": DeviceBlocked,

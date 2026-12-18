@@ -151,14 +151,28 @@ export class ForcedUpdateService {
       this.set({ state: 'resolving', percent: 0, transferred: 0, total: 0, error: undefined });
 
       let releases: ReleaseInfo[] = [];
+      let fromAccount = false;
       try {
-        releases = await this.fetchReleases();
+        const accountRelease = await this.fetchAccountRelease(want);
+        if (accountRelease) {
+          releases = [accountRelease];
+          fromAccount = true;
+        }
       } catch (e) {
-        // 版本列表拿不到但知道确切目标版本时，仍可直接按约定命名尝试下载（安装包体积会从响应头读取）
-        if (!want) throw e;
         log.warn(
-          `[forced-update] 获取版本列表失败（${e instanceof Error ? e.message : String(e)}），按 v${want} 直接尝试下载`,
+          `[forced-update] Account 更新源失败，回落 GitHub：${e instanceof Error ? e.message : String(e)}`,
         );
+      }
+      if (!fromAccount) {
+        try {
+          releases = await this.fetchReleases();
+        } catch (e) {
+          // 版本列表拿不到但知道确切目标版本时，仍可直接按约定命名尝试下载（安装包体积会从响应头读取）
+          if (!want) throw e;
+          log.warn(
+            `[forced-update] 获取版本列表失败（${e instanceof Error ? e.message : String(e)}），按 v${want} 直接尝试下载`,
+          );
+        }
       }
       const release =
         releases.length > 0
@@ -196,7 +210,7 @@ export class ForcedUpdateService {
 
       const dest = path.join(dir, asset.name);
       await this.removePartialFiles(dir);
-      await this.downloadAsset(asset, dest, version);
+      await this.downloadAsset(asset, dest, version, fromAccount);
       this.set({
         state: 'downloaded',
         percent: 100,
@@ -213,6 +227,49 @@ export class ForcedUpdateService {
       log.error(`[forced-update] 准备失败：${message}`);
       this.set({ state: 'error', error: message });
       return this.getStatus();
+    }
+  }
+
+  /**
+   * 先尝试 Account 更新接口（默认优先来源）：
+   * 返回其中已按设备/用户解析加速规则的 Windows 安装包地址。
+   * 失败 / 无可用 release / 非 Windows 资产 → 返回 null，调用方回落原 GitHub 逻辑。
+   */
+  private async fetchAccountRelease(want?: string): Promise<ReleaseInfo | null> {
+    try {
+      const { fetchLauncherUpdateInfo } = await import('./launcher-api');
+      const info = await fetchLauncherUpdateInfo({
+        channel: 'stable',
+        preferredVersion: want ?? null,
+      });
+      if (!info?.release || !info.download || !info.update_available) return null;
+
+      const assets: ReleaseAsset[] = [];
+      for (const item of info.download.assets) {
+        if (!SETUP_EXE_RE.test(item.name)) continue;
+        assets.push({
+          name: item.name,
+          browser_download_url: item.download_url,
+          size: Number(item.size) > 0 ? Number(item.size) : 0,
+        });
+      }
+      if (assets.length === 0) return null;
+
+      log.info(
+        `[forced-update] Account 更新源命中 ${info.release.version}（source=${info.download.source}` +
+          `${info.download.mirror ? `, mirror=${info.download.mirror.name}` : ''}）`,
+      );
+      return {
+        tag_name: info.release.tag ?? `v${info.release.version}`,
+        draft: false,
+        prerelease: info.release.prerelease === true,
+        assets,
+      };
+    } catch (e) {
+      log.warn(
+        `[forced-update] Account 更新源检查失败（回落 GitHub）：${e instanceof Error ? e.message : String(e)}`,
+      );
+      return null;
     }
   }
 
@@ -328,17 +385,23 @@ export class ForcedUpdateService {
     }
   }
 
-  /** 下载安装包（优先加速源，直连 GitHub 兜底；进度经状态广播） */
+  /**
+   * 下载安装包（优先加速源，直连 GitHub 兜底；进度经状态广播）。
+   * alreadyResolved=true 表示 URL 已是 Account 接口按规则解析好的最终地址，不再叠加镜像前缀。
+   */
   private async downloadAsset(
     asset: ReleaseAsset,
     dest: string,
     version: string,
+    alreadyResolved = false,
   ): Promise<void> {
     // 国内网络直连 github.com/releases 常常超时，先走加速源能显著减少「0% 等待」时间
-    const urls = [
-      ...getMirrors().map((m) => `${m}/${asset.browser_download_url}`),
-      asset.browser_download_url,
-    ];
+    const urls = alreadyResolved
+      ? [asset.browser_download_url]
+      : [
+          ...getMirrors().map((m) => `${m}/${asset.browser_download_url}`),
+          asset.browser_download_url,
+        ];
     const expectedSize = asset.size;
     this.set({
       state: 'downloading',

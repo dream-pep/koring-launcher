@@ -8,12 +8,34 @@ import { ipcInvoke, onIpcEvent } from './ipc';
  * 本模块只做 IPC 调用与类型镜像。
  */
 
-/** 通知对象（设备通知与版本通知结构一致，见 docs/LAUNCHER-API.MD §6.2） */
+export type NotificationCategory = 'touse' | 'news' | 'update' | 'account' | 'ad';
+export interface NotificationMediaRef {
+  type: 'preset' | 'url';
+  value: string;
+}
+export interface NotificationActionRef {
+  type: 'link' | 'page' | 'feature';
+  value: string;
+}
+
+/** 通知对象 v2（设备通知与版本通知结构一致；旧字段保留兼容） */
 export interface LauncherNotification {
   id: string;
-  /** info | warning | danger | vulnerability | event */
-  level: string;
+  /** touse | news | update | account | ad */
+  category?: NotificationCategory;
+  notified_at?: string;
   title: string;
+  summary?: string;
+  icon?: NotificationMediaRef | null;
+  action?: NotificationActionRef | null;
+  is_progress?: boolean;
+  is_pinned?: boolean;
+  is_deletable?: boolean;
+  display_seconds?: number;
+  banner?: NotificationMediaRef | null;
+  read?: boolean;
+  /** 旧字段（兼容）：info | warning | danger | vulnerability | event */
+  level?: string;
   publisher?: string;
   published_at?: string;
   content?: string;
@@ -37,6 +59,7 @@ export interface DeviceStatusData {
   recorded: boolean;
   device_id?: string;
   smbios_uuid?: string;
+  device_type?: 'windows' | 'macos' | 'linux' | 'none';
   os?: string | null;
   os_version?: string | null;
   timezone?: string | null;
@@ -168,6 +191,11 @@ export function launcherDeviceReport(): Promise<DeviceStatusData> {
 /** 设备维度通知 */
 export function launcherDeviceNotifications(): Promise<LauncherNotification[]> {
   return ipcInvoke<LauncherNotification[]>('launcher-api:device-notifications');
+}
+
+/** 当前登录账号的通知箱（通知 v2 的 account 类别；未登录返回空数组） */
+export function launcherAccountNotifications(limit = 50): Promise<LauncherNotification[]> {
+  return ipcInvoke<LauncherNotification[]>('launcher-api:account-notifications', { limit });
 }
 
 // ==================== 设备心跳（每 2 分钟一次 POST /device/report） ====================

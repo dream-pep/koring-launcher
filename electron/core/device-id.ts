@@ -249,6 +249,14 @@ export function getSmbiosUuid(): SmbiosUuidResult {
 }
 
 /** 操作系统名称与版本（设备上报用；非 Windows 平台回退 Node os 模块） */
+/** 上报给 Account 的设备类型（固定枚举）。未知平台回落 none。 */
+export function getDeviceType(): 'windows' | 'macos' | 'linux' | 'none' {
+  if (process.platform === 'win32') return 'windows';
+  if (process.platform === 'darwin') return 'macos';
+  if (process.platform === 'linux') return 'linux';
+  return 'none';
+}
+
 export function getOsInfo(): { name: string; version: string } {
   const { osName, osVersion } = probe();
   if (osName || osVersion) {

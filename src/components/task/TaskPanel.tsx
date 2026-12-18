@@ -21,11 +21,22 @@ import {
   XCircle,
   Loader2,
   ExternalLink,
+  Pin,
 } from "lucide-react";
 import { useTaskStore } from "@/stores/taskStore";
 import { useTaskPanelStore } from "@/stores/taskPanelStore";
 import { useNoticeStore, type ToastRecord } from "@/stores/noticeStore";
-import type { LauncherNotification } from "@/api/launcher-api";
+import {
+  useNotificationStore,
+  sortCenterNotifications,
+  type NotificationRecord,
+} from "@/stores/notificationStore";
+import {
+  NOTIFICATION_CATEGORY_LABELS,
+  NotificationIconView,
+} from "@/components/notifications/presets";
+import { runNotificationAction } from "@/lib/notification-actions";
+import { useRouteStore } from "@/stores/routeStore";
 import { useA11yStore } from "@/stores/a11yStore";
 import { Button } from "@/components/ui/button";
 import { TaskCard } from "./TaskCard";
@@ -48,15 +59,6 @@ const exitTransition = { duration: 0.16, ease: EASE_IN };
 
 // 分区/空态整体进出场
 const blockTransition = { duration: 0.22, ease: EASE_OUT };
-
-// 系统通知级别 → 色点
-const NOTICE_DOT: Record<string, string> = {
-  danger: "bg-red-500",
-  vulnerability: "bg-red-500",
-  warning: "bg-amber-500",
-  info: "bg-sky-500",
-  event: "bg-violet-500",
-};
 
 // 交互通知类型 → 图标与颜色
 const TOAST_META: Record<
@@ -125,41 +127,54 @@ function AnimatedItem({ children, index = 0 }: { children: ReactNode; index?: nu
   );
 }
 
-// 系统通知卡片
-function NoticeRow({ notice }: { notice: LauncherNotification }) {
+// 系统通知卡片（通知 v2）
+function NoticeRow({ notice }: { notice: NotificationRecord }) {
   return (
     <div className="notice-surface rounded-[14px] px-3.5 py-2.5">
-      <div className="flex items-center gap-2">
-        <span
-          className={clsx(
-            "w-1.5 h-1.5 rounded-full shrink-0",
-            NOTICE_DOT[notice.level] ?? "bg-sky-500",
-          )}
+      <div className="flex items-start gap-2">
+        <NotificationIconView
+          media={notice.icon}
+          category={notice.category}
+          className="h-7 w-7 shrink-0 rounded-lg"
         />
-        <p className="text-[13px] font-medium text-foreground flex-1 min-w-0 truncate">
-          {notice.title}
-        </p>
-        {notice.published_at && (
-          <span className="text-[10px] text-muted-foreground/40 shrink-0">
-            {new Date(notice.published_at).toLocaleDateString("zh-CN")}
-          </span>
-        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            {notice.isPinned ? (
+              <Pin className="h-3 w-3 shrink-0 text-amber-500" />
+            ) : null}
+            <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+              {notice.title}
+            </p>
+            <span className="shrink-0 text-[10px] text-muted-foreground/40">
+              {new Date(notice.notifiedAt).toLocaleDateString("zh-CN")}
+            </span>
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground/60">
+            <span>{NOTIFICATION_CATEGORY_LABELS[notice.category]}</span>
+            {!notice.read ? <span className="text-primary/70">未读</span> : null}
+          </div>
+          {notice.summary ? (
+            <p className="mt-1 line-clamp-2 break-all text-[12px] text-muted-foreground/80">
+              {notice.summary}
+            </p>
+          ) : null}
+          {notice.isProgress ? (
+            <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-primary/10">
+              <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+            </div>
+          ) : null}
+          {notice.action ? (
+            <button
+              type="button"
+              onClick={() => runNotificationAction(notice.action)}
+              className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] text-primary hover:underline"
+            >
+              <ExternalLink className="w-3 h-3" />
+              {notice.action.type === "link" ? "查看详情" : "前往"}
+            </button>
+          ) : null}
+        </div>
       </div>
-      {(notice.publisher || notice.content) && (
-        <p className="text-[12px] text-muted-foreground/80 mt-1 line-clamp-2 break-all">
-          {[notice.publisher, notice.content].filter(Boolean).join(" · ")}
-        </p>
-      )}
-      {notice.link_url && (
-        <button
-          type="button"
-          onClick={() => window.electronAPI?.openExternal(notice.link_url as string)}
-          className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-primary hover:underline cursor-pointer"
-        >
-          <ExternalLink className="w-3 h-3" />
-          查看详情
-        </button>
-      )}
     </div>
   );
 }
@@ -203,7 +218,11 @@ export function TaskPanel() {
   const tasks = useTaskStore((s) => s.tasks);
   const clearHistory = useTaskStore((s) => s.clearHistory);
 
-  const systemNotices = useNoticeStore((s) => s.systemNotices);
+  const notificationRecords = useNotificationStore((s) => s.items);
+  const systemNotices = sortCenterNotifications(
+    notificationRecords.filter((item) => item.entered && !item.deleted),
+  );
+  const navigate = useRouteStore((s) => s.navigate);
   const toastHistory = useNoticeStore((s) => s.toastHistory);
   const clearToasts = useNoticeStore((s) => s.clearToasts);
 
@@ -419,9 +438,21 @@ export function TaskPanel() {
                     transition={blockTransition}
                     className="flex flex-col gap-2.5"
                   >
-                    <SectionHeader title="Koring News" count={systemNotices.length} />
+                    <div className="flex items-center justify-between gap-2">
+                      <SectionHeader title="通知" count={systemNotices.length} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closePanel();
+                          navigate("notifications");
+                        }}
+                        className="cursor-pointer text-[11px] text-primary hover:underline"
+                      >
+                        查看全部
+                      </button>
+                    </div>
                     <AnimatePresence initial={false}>
-                      {systemNotices.map((n, i) => (
+                      {systemNotices.slice(0, 5).map((n, i) => (
                         <AnimatedItem key={n.id} index={i}>
                           <NoticeRow notice={n} />
                         </AnimatedItem>

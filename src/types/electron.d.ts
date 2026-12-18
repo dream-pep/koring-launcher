@@ -42,6 +42,8 @@ interface ElectronAPI {
 
   // Auto-update
   checkForUpdates: (manual?: boolean, targetVersion?: string) => Promise<unknown>;
+  getUpdateSourcePreference?: () => Promise<unknown>;
+  setUpdateSourcePreference?: (preference: string) => Promise<unknown>;
   downloadUpdate: () => Promise<unknown>;
   pauseUpdate: () => Promise<unknown>;
   resumeUpdate: () => Promise<unknown>;

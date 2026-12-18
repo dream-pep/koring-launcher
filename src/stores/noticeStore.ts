@@ -9,7 +9,6 @@
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
 import { create } from "zustand";
-import type { LauncherNotification } from "@/api/launcher-api";
 
 // 交互通知（toast）历史条目
 export interface ToastRecord {
@@ -25,21 +24,15 @@ export interface ToastRecord {
 const MAX_TOAST_HISTORY = 50;
 
 interface NoticeState {
-  /** 系统通知：启动校验 API（设备 + 版本）下发的全局公告 */
-  systemNotices: LauncherNotification[];
   /** 交互通知历史：程序运行过程中产生的 toast */
   toastHistory: ToastRecord[];
 
-  setSystemNotices: (notices: LauncherNotification[]) => void;
   pushToast: (record: ToastRecord) => void;
   clearToasts: () => void;
 }
 
 export const useNoticeStore = create<NoticeState>((set) => ({
-  systemNotices: [],
   toastHistory: [],
-
-  setSystemNotices: (notices) => set({ systemNotices: notices }),
 
   // 同 id 视为同一条通知（如 loading → success 原地变形），替换而非重复追加
   pushToast: (record) =>

@@ -246,10 +246,12 @@ export interface UpdateConfig {
   percent: number;
   transferred: number;
   total: number;
-  /** 更新源：github / 加速源域名 */
+  /** 上一次实际用到的源：github / 加速源域名 / account */
   source: string;
   /** 更新通道：woker（慢走，仅正式版）/ runner（跑步，含预览版） */
   channel: string;
+  /** 更新来源偏好：account（优先调用 Account 更新接口，失败回落 GitHub）/ github */
+  sourcePreference: 'account' | 'github';
   error: string;
 }
 
@@ -305,7 +307,7 @@ const DEFAULTS: AppConfig = {
   },
   ui: { showInstanceTitle: true, showHomeAccount: true, showTaskButton: true, homeTitleDetail: 'version', showQuickActions: true },
   activation: { versionOk: false, deviceOk: false, checkedAt: 0, version: '', reason: '', upgradeTarget: '' },
-  update: { state: 'idle', version: '', percent: 0, transferred: 0, total: 0, source: 'github', channel: 'woker', error: '' },
+  update: { state: 'idle', version: '', percent: 0, transferred: 0, total: 0, source: 'github', channel: 'woker', sourcePreference: 'account', error: '' },
   instances: [],
 };
 
@@ -354,6 +356,10 @@ function migrate(config: AppConfig): AppConfig {
     : [];
   bg.video = typeof bg.video === 'string' ? bg.video : '';
   bg.intervalSec = Math.min(3600, Math.max(5, Number(bg.intervalSec) || 30));
+
+  // 更新来源偏好：旧配置没有该键 → 默认 Account 优先；非法值同样回落默认。
+  const pref = (config.update as { sourcePreference?: unknown } | undefined)?.sourcePreference;
+  config.update.sourcePreference = pref === 'github' ? 'github' : 'account';
 
   return config;
 }

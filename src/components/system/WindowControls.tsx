@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { BUILD_MODE } from "@/lib/mode";
 import { TaskButton } from "@/components/task/TaskButton";
+import { NotificationButton } from "@/components/system/NotificationButton";
 import { Badge } from "@/components/ui/badge";
 import { useRouteStore } from "@/stores/routeStore";
 import { useConfigStore } from "@/stores/configStore";
@@ -52,6 +53,7 @@ export function WindowControls({
   const badgeLabel = BUILD_MODE === "dev" ? "DEV" : "BETA";
 
   const showTask = !isSub && !isOobe && !isBlocked && showTaskButton;
+  const showNotifications = !isSub && !isOobe && !isBlocked;
   const showInfo = isOobe && !isBlocked;
 
   return (
@@ -79,6 +81,17 @@ export function WindowControls({
         }}
       >
         <TaskButton />
+      </div>
+
+      <div
+        className="overflow-hidden transition-[scale,width,opacity,margin] duration-300 ease-spring"
+        style={{
+          width: showNotifications ? 27 : 0,
+          opacity: showNotifications ? 1 : 0,
+          marginRight: showNotifications ? 2 : 0,
+        }}
+      >
+        <NotificationButton />
       </div>
 
       <div
