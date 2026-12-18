@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useTaskStore } from "@/stores/taskStore";
 import { useTaskPanelStore } from "@/stores/taskPanelStore";
+import { useUpdateStore } from "@/stores/updateStore";
 import {
   useNotificationStore,
   sortCenterNotifications,
@@ -29,6 +30,7 @@ import {
 } from "@/stores/notificationStore";
 import {
   NOTIFICATION_CATEGORY_LABELS,
+  NotificationBannerView,
   NotificationIconView,
 } from "@/components/notifications/presets";
 import { runNotificationAction } from "@/lib/notification-actions";
@@ -270,12 +272,19 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
         )}
         style={{ transform: `translateX(${offset}px)` }}
       >
+        {notice.banner ? (
+          <div className="mb-2">
+            <NotificationBannerView media={notice.banner} category={notice.category} />
+          </div>
+        ) : null}
         <div className="flex items-start gap-2">
-          <NotificationIconView
-            media={notice.icon}
-            category={notice.category}
-            className="h-7 w-7 shrink-0 rounded-lg"
-          />
+          {!notice.banner ? (
+            <NotificationIconView
+              media={notice.icon}
+              category={notice.category}
+              className="h-7 w-7 shrink-0 rounded-lg"
+            />
+          ) : null}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               {notice.isPinned ? (
@@ -329,6 +338,72 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
   );
 }
 
+/** 圆形进度条（更新下载） */
+function CircularProgress({ percent }: { percent: number }) {
+  const size = 36;
+  const strokeWidth = 3;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, percent));
+
+  return (
+    <div className="relative h-9 w-9 shrink-0">
+      <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90 text-primary">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={strokeWidth}
+          className="opacity-15"
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - clamped / 100)}
+          className="transition-[stroke-dashoffset] duration-300 ease-out"
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-[9px] font-semibold tabular-nums text-foreground/70">
+        {Math.round(clamped)}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * 更新下载进度（后台下载时也显示在通知中心）：
+ * 左侧圆形进度条，右侧「正在下载更新」+ 版本 / 百分比。
+ */
+function UpdateDownloadNotice() {
+  const downloading = useUpdateStore((s) => s.downloading);
+  const progress = useUpdateStore((s) => s.progress);
+  const update = useUpdateStore((s) => s.update);
+
+  if (!downloading) return null;
+
+  const percent = Math.max(0, Math.min(100, progress?.percent ?? 0));
+  return (
+    <div className="notice-surface flex items-center gap-3 rounded-[14px] px-3.5 py-2.5">
+      <CircularProgress percent={percent} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-medium text-foreground">正在下载更新</p>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">
+          {update?.version ? `v${update.version} · ` : ""}
+          {percent.toFixed(0)}%
+        </p>
+      </div>
+    </div>
+  );
+}
+
 /**
  * 任务面板：Windows 通知中心式右侧浮层。
  * 内容优先级：进行中的任务 → 通知（统一 v2 结构）→ 历史任务（默认折叠）。
@@ -349,6 +424,7 @@ export function TaskPanel() {
   const systemNotices = sortCenterNotifications(
     notificationRecords.filter((item) => item.entered && !item.deleted),
   );
+  const updateDownloading = useUpdateStore((s) => s.downloading);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(open);
@@ -566,6 +642,7 @@ export function TaskPanel() {
     activeTasks.length === 0 &&
     pausedTasks.length === 0 &&
     systemNotices.length === 0 &&
+    !updateDownloading &&
     completedTasks.length === 0;
 
   return (
@@ -672,6 +749,7 @@ export function TaskPanel() {
           </div>
           <div className="px-4 py-4">
             <div className="flex flex-col gap-5">
+              <UpdateDownloadNotice />
               <AnimatePresence initial={false}>
                 {/* 1. 进行中的任务（最高优先级） */}
                 {activeTasks.length > 0 && (
