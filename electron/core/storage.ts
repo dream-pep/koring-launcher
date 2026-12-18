@@ -262,6 +262,8 @@ const CACHE_DIR_NAMES = [
   'Shared Dictionary',
   'VideoDecodeStats',
   'SharedStorage',
+  // 远端图片代理落盘的降采样缓存（electron/core/image-proxy.ts）
+  'image-cache',
 ] as const;
 
 const CACHE_DIR_LABELS: Record<string, string> = {
@@ -281,6 +283,7 @@ const CACHE_DIR_LABELS: Record<string, string> = {
   'Shared Dictionary': '共享字典缓存',
   'VideoDecodeStats': '视频解码统计',
   'SharedStorage': '共享存储',
+  'image-cache': '图片缓存',
 };
 
 /** userData 顶层条目的友好名（未归类的「其他数据」条目与子资源行用） */

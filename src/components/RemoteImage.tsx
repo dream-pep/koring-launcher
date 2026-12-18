@@ -6,7 +6,7 @@
  * - 代理失败（断网、站点拦截、非图片响应）：回退原始地址，保证内容仍然可见。
  */
 
-import { useEffect, useState, type ImgHTMLAttributes } from "react";
+import { useEffect, useState, type ImgHTMLAttributes, type SyntheticEvent } from "react";
 import { resolveRemoteImage } from "@/api/image";
 
 export interface RemoteImageProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> {
@@ -18,7 +18,7 @@ export interface RemoteImageProps extends Omit<ImgHTMLAttributes<HTMLImageElemen
 
 const isRemote = (source: string) => /^https?:/i.test(source);
 
-export function RemoteImage({ source, maxEdge = 640, alt, ...rest }: RemoteImageProps) {
+export function RemoteImage({ source, maxEdge = 640, alt, onError, ...rest }: RemoteImageProps) {
   const [resolved, setResolved] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -50,7 +50,15 @@ export function RemoteImage({ source, maxEdge = 640, alt, ...rest }: RemoteImage
     };
   }, [source, maxEdge]);
 
-  const src = resolved ?? (failed ? source : null);
+  // 代理失败或代理文件已失效 → 用原始地址兜底；否则等解析结果
+  const src = failed ? source : resolved;
   if (!src) return null;
-  return <img src={src} alt={alt ?? ""} decoding="async" {...rest} />;
+
+  /** 代理文件被清空缓存/被容量逐出时，回退原始地址再试一次 */
+  const handleError = (event: SyntheticEvent<HTMLImageElement>) => {
+    if (!failed) setFailed(true);
+    onError?.(event);
+  };
+
+  return <img src={src} alt={alt ?? ""} decoding="async" onError={handleError} {...rest} />;
 }

@@ -1,5 +1,5 @@
 import electron from 'electron';
-import { resolveRemoteImage } from '../core/image-proxy';
+import { clearImageCache, getImageCacheInfo, resolveRemoteImage } from '../core/image-proxy';
 
 const { ipcMain } = electron;
 
@@ -20,6 +20,24 @@ export function registerImageProxyHandlers() {
       const maxEdge = typeof payload?.maxEdge === 'number' ? payload.maxEdge : 640;
       const data = await resolveRemoteImage(url, maxEdge);
       return { success: true, data, error: null };
+    } catch (e: unknown) {
+      return { success: false, data: null, error: String(e) };
+    }
+  });
+
+  // 缓存占用统计（设置 → 存储 → 图片缓存）
+  ipcMain.handle('image:cache-info', () => {
+    try {
+      return { success: true, data: getImageCacheInfo(), error: null };
+    } catch (e: unknown) {
+      return { success: false, data: null, error: String(e) };
+    }
+  });
+
+  // 清空图片缓存：只删代理生成的哈希文件，返回释放的文件数与字节数
+  ipcMain.handle('image:cache-clear', () => {
+    try {
+      return { success: true, data: clearImageCache(), error: null };
     } catch (e: unknown) {
       return { success: false, data: null, error: String(e) };
     }

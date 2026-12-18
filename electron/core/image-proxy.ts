@@ -38,6 +38,8 @@ const USER_AGENT = 'koring-launcher-image-proxy';
 
 /** 受管缓存文件名：40 位 sha1 + 编码后缀 */
 const MANAGED_FILE_RE = /^[0-9a-f]{40}\.(jpg|png)$/;
+/** 写入中途残留的临时文件（进程被杀时可能留下） */
+const TMP_FILE_RE = /^[0-9a-f]{40}\.(jpg|png)\.\d+\.tmp$/;
 
 export interface ProxiedImage {
   /** 内部地址（koring-res://cache/...）；失败为 null */
@@ -328,4 +330,68 @@ export function resolveRemoteImage(rawUrl: string, maxEdge = 640): Promise<Proxi
   const task = proxyRemoteImage(rawUrl, maxEdge).finally(() => inFlight.delete(key));
   inFlight.set(key, task);
   return task;
+}
+
+// ---------------------------------------------------------------------------
+// 缓存统计 / 清理（设置 → 存储）
+// ---------------------------------------------------------------------------
+
+export interface ImageCacheInfo {
+  /** 缓存目录绝对路径 */
+  dir: string;
+  bytes: number;
+  files: number;
+}
+
+/** 统计图片缓存占用（目录不存在按 0 处理） */
+export function getImageCacheInfo(): ImageCacheInfo {
+  const dir = imageCacheDir();
+  let bytes = 0;
+  let files = 0;
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (!MANAGED_FILE_RE.test(name)) continue;
+      try {
+        const stat = fs.statSync(path.join(dir, name));
+        if (!stat.isFile()) continue;
+        bytes += stat.size;
+        files += 1;
+      } catch {
+        // 单个文件读取失败忽略
+      }
+    }
+  } catch {
+    // 目录不存在：按空缓存处理
+  }
+  return { dir, bytes, files };
+}
+
+/**
+ * 清空图片缓存（只删本模块生成的哈希文件与残留临时文件）。
+ * 返回释放量，供界面提示。
+ */
+export function clearImageCache(): { removed: number; freedBytes: number } {
+  const dir = imageCacheDir();
+  let removed = 0;
+  let freedBytes = 0;
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (!MANAGED_FILE_RE.test(name) && !TMP_FILE_RE.test(name)) continue;
+      const full = path.join(dir, name);
+      try {
+        const stat = fs.statSync(full);
+        if (stat.isFile()) {
+          fs.unlinkSync(full);
+          removed += 1;
+          if (MANAGED_FILE_RE.test(name)) freedBytes += stat.size;
+        }
+      } catch {
+        // 占用/权限等原因删除失败：跳过
+      }
+    }
+  } catch {
+    // 目录不存在
+  }
+  log.info(`清空图片缓存：${removed} 个文件，释放 ${freedBytes} 字节`);
+  return { removed, freedBytes };
 }

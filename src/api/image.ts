@@ -20,3 +20,24 @@ export interface ProxiedImage {
  */
 export const resolveRemoteImage = (source: string, maxEdge = 640): Promise<ProxiedImage | null> =>
   ipcInvoke<ProxiedImage | null>("image:resolve", { url: source, maxEdge });
+
+/** 图片缓存占用（设置 → 存储 → 缓存清理） */
+export interface ImageCacheInfo {
+  /** 缓存目录绝对路径 */
+  dir: string;
+  bytes: number;
+  files: number;
+}
+
+/** 清空图片缓存的返回值 */
+export interface ImageCacheClearResult {
+  removed: number;
+  freedBytes: number;
+}
+
+/** 统计图片缓存占用 */
+export const getImageCacheInfo = (): Promise<ImageCacheInfo> => ipcInvoke<ImageCacheInfo>("image:cache-info");
+
+/** 清空图片缓存（只删代理生成的哈希文件） */
+export const clearImageCache = (): Promise<ImageCacheClearResult> =>
+  ipcInvoke<ImageCacheClearResult>("image:cache-clear");
