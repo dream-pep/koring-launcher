@@ -7,7 +7,6 @@ import { UpdateAvailableDialog } from "@/components/UpdateAvailableDialog";
 import { RuntimeNotices } from "@/components/RuntimeNotices";
 import { NotificationRuntime } from "@/components/notifications/NotificationRuntime";
 import { ActivationGate } from "@/components/ActivationGate";
-import { Toaster } from "@/components/ui/sonner";
 import { useA11yStore } from "@/stores/a11yStore";
 import { useDevStore } from "@/stores/devStore";
 import { useRouteStore } from "@/stores/routeStore";
@@ -98,8 +97,6 @@ export function RootLayout({
       {/* 启动通知（设备 + 版本）与激活门禁（黑名单 / 禁激活 / 强制升级） */}
       <ActivationGate />
 
-      {/* Sonner toaster：样式与默认时长见 components/ui/sonner.tsx 与 lib/toast.ts */}
-      <Toaster />
     </div>
   );
 }

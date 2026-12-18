@@ -43,6 +43,22 @@ export interface NotificationRecord {
   /** 是否已进入通知中心 */
   entered: boolean;
   deleted: boolean;
+  /** 仅本机通知（软件内部 toast）可带的可执行动作 */
+  localAction?: { label: string; onClick: () => void } | null;
+  /** 仅本机通知：常驻弹窗（用户关闭 / 执行动作后才进入通知中心） */
+  sticky?: boolean;
+}
+
+/** 软件内部通知（toast 门面）写入 v2 store 时使用的输入结构 */
+export interface LocalNotificationInput {
+  id: string;
+  title: string;
+  description?: string;
+  iconPreset: string;
+  isProgress?: boolean;
+  displaySeconds: number;
+  sticky?: boolean;
+  localAction?: { label: string; onClick: () => void } | null;
 }
 
 type StoredMeta = Record<
@@ -149,6 +165,7 @@ export function normalizeNotification(
     action,
     isProgress: raw.is_progress === true,
     isPinned: raw.is_pinned === true,
+    // 未指定（字段缺失）时默认可删除；account 类型通知尤其如此。
     isDeletable: raw.is_deletable !== false,
     displaySeconds,
     banner: normalizeMedia(raw.banner),
@@ -170,6 +187,8 @@ interface NotificationState {
   markAllRead: () => void;
   /** 仅 is_deletable=true 的通知可删（本地记录已删除，之后同 id 不再出现） */
   remove: (id: string) => boolean;
+  /** 软件内部通知（toast）也写入同一份 v2 通知结构，不再维护第二套 toast 历史 */
+  pushLocal: (input: LocalNotificationInput) => void;
 }
 
 export const useNotificationStore = create<NotificationState>((set, get) => ({
@@ -256,6 +275,41 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       writeMeta(meta);
     }
     return true;
+  },
+
+  pushLocal: (input) => {
+    const now = Date.now();
+    const record: NotificationRecord = {
+      id: input.id,
+      category: "touse",
+      title: input.title,
+      summary: input.description ?? "",
+      content: input.description ?? null,
+      notifiedAt: now,
+      icon: { type: "preset", value: input.iconPreset },
+      action: null,
+      localAction: input.localAction ?? null,
+      isProgress: input.isProgress === true,
+      isPinned: false,
+      isDeletable: true,
+      displaySeconds: input.displaySeconds,
+      banner: null,
+      // 内部 toast 是操作反馈，不参与未读计数 / 特殊铃铛状态（与服务端通知区分）。
+      read: true,
+      seenAt: now,
+      enterAt: input.sticky ? Number.POSITIVE_INFINITY : now + input.displaySeconds * 1000,
+      entered: input.sticky ? false : input.displaySeconds <= 0,
+      deleted: false,
+      sticky: input.sticky === true,
+    };
+    set((state) => {
+      const exists = state.items.some((item) => item.id === input.id);
+      return {
+        items: exists
+          ? state.items.map((item) => (item.id === input.id ? record : item))
+          : [...state.items, record],
+      };
+    });
   },
 }));
 

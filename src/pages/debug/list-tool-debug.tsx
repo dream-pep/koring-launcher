@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTaskStore } from "@/stores/taskStore";
-import { useNoticeStore } from "@/stores/noticeStore";
+import { useNotificationStore } from "@/stores/notificationStore";
 import { useTaskPanelStore } from "@/stores/taskPanelStore";
 import { toast, type ToastOptions } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -91,7 +91,9 @@ const STATUS_TEXT: Record<string, string> = {
  */
 export function ListToolDebug() {
   const tasks = useTaskStore((s) => s.tasks);
-  const toastCount = useNoticeStore((s) => s.toastHistory.length);
+  const toastCount = useNotificationStore(
+    (s) => s.items.filter((item) => item.category === "touse" && !item.deleted).length
+  );
 
   // 任务表单
   const [title, setTitle] = useState("自定义任务");
@@ -328,13 +330,16 @@ export function ListToolDebug() {
                 </Button>
               </div>
               <p className="text-[12px] text-muted-foreground">
-                通知会以右下角弹窗出现，同时写入任务面板的「通知」历史（当前 {toastCount} 条）。
+                通知会以统一的 v2 通知弹窗出现，并进入任务面板的「通知」列表（当前 {toastCount} 条）。
                 常驻通知不会自动消失，需要手动关闭。
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <TinyButton
                   onClick={() => {
-                    useNoticeStore.getState().clearToasts();
+                    const store = useNotificationStore.getState();
+                    for (const item of [...store.items]) {
+                      if (item.category === "touse") store.remove(item.id);
+                    }
                     toast.info("已清空通知历史");
                   }}
                   disabled={toastCount === 0}

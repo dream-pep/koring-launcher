@@ -1,29 +1,40 @@
-import { toast as sonnerToast } from "sonner";
-import { useNoticeStore, type ToastRecord } from "@/stores/noticeStore";
+import type { ReactNode } from "react";
+import { useNotificationStore } from "@/stores/notificationStore";
 
 /**
  * 全局通知门面（`@/lib/toast`）。
  *
- * 为什么要有这一层：
- * - sonner 的默认时长是 4s，不适合按语义区分：成功应当更快离开视线，错误/警告需要留够阅读时间；
- * - 各调用点不应该各自硬编码 `duration`，统一在这里按类型给默认值，调用方仍可显式覆盖；
- * - 常驻通知（需要用户手动关闭/带操作按钮）统一走 `toast.persistent`，避免散落的 `duration: Infinity`；
- * - 每次调用同时写入 noticeStore 历史，供右侧任务/通知面板回看。
+ * 内部提示（保存成功 / 操作失败 / 常驻提示等）不再使用 Sonner 的旧 toast 样式，
+ * 而是统一写入通知 v2 的 notificationStore（category = touse）：
+ *   - 弹窗由 NotificationRuntime 用同一套通知样式渲染；
+ *   - 显示时长到后进入右侧通知中心（与 Account 通知同一份列表 / 同一张卡片）；
+ *   - 不再有第二套 toastHistory / ToastRow 样式。
+ *
+ * `duration` 保留原来的语义：
+ *   - 默认按类型给时长；显式 duration 覆盖；
+ *   - Infinity（loading / persistent）表示常驻弹窗，用户关闭后才进通知中心。
  *
  * 用法：
  * ```ts
  * import { toast } from "@/lib/toast";
  * toast.success("已保存");
- * toast.error("保存失败", { description: detail, duration: 8000 }); // 显式时长覆盖默认值
+ * toast.error("保存失败", { description: detail, duration: 8000 });
  * toast.persistent("有可用更新", { id: "update", action: { label: "查看", onClick } });
  * ```
  */
 
-/** sonner 单条通知的选项类型（id / description / action / closeButton / 显式 duration 等） */
-export type ToastOptions = NonNullable<Parameters<typeof sonnerToast.success>[1]>;
+export type ToastAction = { label: string; onClick: () => void };
 
-/** 通知正文类型（与 sonner 保持一致：字符串或 ReactNode） */
-export type ToastMessage = Parameters<typeof sonnerToast.success>[0];
+export type ToastOptions = {
+  id?: string | number;
+  description?: ReactNode;
+  duration?: number;
+  action?: ToastAction;
+  closeButton?: boolean;
+  [key: string]: unknown;
+};
+
+export type ToastMessage = ReactNode;
 
 /** 各类型通知的默认停留时长（毫秒）；loading 常驻，直到同 id 更新或手动关闭 */
 export const TOAST_DURATION = {
@@ -34,68 +45,77 @@ export const TOAST_DURATION = {
   loading: Infinity,
 } as const;
 
-/** 系统级通知的 id 前缀：这类通知已由「系统通知」区展示，不再重复记入交互历史 */
-const SYSTEM_NOTICE_PREFIXES = ["startup-notice:", "runtime-notice:"];
+type ToastType = "success" | "info" | "warning" | "error" | "loading" | "default";
 
-/**
- * 记录一条通知到全局历史（右侧面板读取）。
- * - 正文为 ReactNode 时存占位文案，避免把组件塞进 store；
- * - 同 id 的通知（如 loading → success）在 store 内替换而非重复追加；
- * - 系统级通知（服务端公告 / 主进程运行时提示）跳过，避免与「系统通知」区重复展示。
- */
-function recordToast(type: ToastRecord["type"], message: ToastMessage, options?: ToastOptions) {
-  const text = typeof message === "string" ? message : "（富文本通知）";
-  const description = typeof options?.description === "string" ? options.description : undefined;
-  const rawId = options?.id;
-  // 系统通知由 notificationStore（通知 v2）管理，这里不写入交互历史
-  if (rawId !== undefined && rawId !== null) {
-    const idText = String(rawId);
-    if (SYSTEM_NOTICE_PREFIXES.some((prefix) => idText.startsWith(prefix))) return;
-  }
-  const id =
-    rawId !== undefined && rawId !== null
-      ? String(rawId)
-      : `toast-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  useNoticeStore.getState().pushToast({
-    id,
-    type,
-    message: text,
-    description,
-    time: Date.now(),
-  });
+/** 保留的类型 → 通知 v2 preset 图标映射（见 components/notifications/presets.tsx） */
+const ICON_BY_TYPE: Record<ToastType, string> = {
+  success: "success",
+  info: "info",
+  warning: "warning",
+  error: "error",
+  loading: "update",
+  default: "info",
+};
+
+function textOf(message: ToastMessage): string {
+  if (typeof message === "string") return message;
+  if (typeof message === "number") return String(message);
+  return "（富文本通知）";
 }
 
-/**
- * 通知门面：类型方法带默认时长（调用方 options 覆盖默认值，含显式 duration），
- * `dismiss` / `promise` / `custom` 直接透传 sonner 原函数以保持签名。
- */
+function internalId(rawId: string | number | undefined): string {
+  if (rawId !== undefined && rawId !== null) return `local:${String(rawId)}`;
+  return `local:${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function submitToast(
+  type: ToastType,
+  message: ToastMessage,
+  options?: ToastOptions
+): string {
+  const duration = options?.duration ?? (type === "default" ? Infinity : TOAST_DURATION[type]);
+  const sticky = !Number.isFinite(duration);
+  const displaySeconds = sticky ? 0 : Math.max(0, Math.ceil(Number(duration) / 1000));
+  const id = internalId(options?.id);
+  const description =
+    typeof options?.description === "string" ? options.description : undefined;
+
+  useNotificationStore.getState().pushLocal({
+    id,
+    title: textOf(message),
+    description,
+    iconPreset: ICON_BY_TYPE[type],
+    isProgress: type === "loading",
+    displaySeconds,
+    sticky,
+    localAction: options?.action
+      ? { label: options.action.label, onClick: options.action.onClick }
+      : null,
+  });
+
+  return id;
+}
+
 export const toast = {
-  success: (message: ToastMessage, options?: ToastOptions) => {
-    recordToast("success", message, options);
-    return sonnerToast.success(message, { duration: TOAST_DURATION.success, ...options });
+  success: (message: ToastMessage, options?: ToastOptions) =>
+    submitToast("success", message, options),
+  info: (message: ToastMessage, options?: ToastOptions) => submitToast("info", message, options),
+  warning: (message: ToastMessage, options?: ToastOptions) =>
+    submitToast("warning", message, options),
+  error: (message: ToastMessage, options?: ToastOptions) => submitToast("error", message, options),
+  loading: (message: ToastMessage, options?: ToastOptions) =>
+    submitToast("loading", message, options),
+  /** 常驻通知：默认不自动进中心，用户关闭 / 执行动作后才进入通知中心 */
+  persistent: (message: ToastMessage, options?: ToastOptions) =>
+    submitToast("default", message, { duration: Infinity, ...options }),
+  /** 关闭内部 toast 弹窗（进入通知中心）；不传 id 表示全部内部 toast */
+  dismiss: (id?: string | number) => {
+    const state = useNotificationStore.getState();
+    const targets = state.items.filter((item) => {
+      if (item.category !== "touse" || item.entered) return false;
+      if (id === undefined) return true;
+      return item.id === `local:${String(id)}` || item.id === String(id);
+    });
+    for (const item of targets) state.enterCenter(item.id);
   },
-  info: (message: ToastMessage, options?: ToastOptions) => {
-    recordToast("info", message, options);
-    return sonnerToast.info(message, { duration: TOAST_DURATION.info, ...options });
-  },
-  warning: (message: ToastMessage, options?: ToastOptions) => {
-    recordToast("warning", message, options);
-    return sonnerToast.warning(message, { duration: TOAST_DURATION.warning, ...options });
-  },
-  error: (message: ToastMessage, options?: ToastOptions) => {
-    recordToast("error", message, options);
-    return sonnerToast.error(message, { duration: TOAST_DURATION.error, ...options });
-  },
-  loading: (message: ToastMessage, options?: ToastOptions) => {
-    recordToast("loading", message, options);
-    return sonnerToast.loading(message, { duration: TOAST_DURATION.loading, ...options });
-  },
-  /** 常驻通知：默认不自动消失且带关闭按钮，适合需要用户处理/确认的提示 */
-  persistent: (message: ToastMessage, options?: ToastOptions) => {
-    recordToast("default", message, options);
-    return sonnerToast(message, { duration: Infinity, closeButton: true, ...options });
-  },
-  dismiss: sonnerToast.dismiss,
-  promise: sonnerToast.promise,
-  custom: sonnerToast.custom,
 };

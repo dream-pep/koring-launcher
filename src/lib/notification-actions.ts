@@ -1,5 +1,6 @@
 import type { NotificationActionRef } from "@/api/launcher-api";
 import { useRouteStore, type RouteKey } from "@/stores/routeStore";
+import { useTaskPanelStore } from "@/stores/taskPanelStore";
 import { useUpdateStore } from "@/stores/updateStore";
 
 /**
@@ -14,7 +15,6 @@ const ALLOWED_PAGES = new Set<string>([
   "update",
   "account",
   "play-link",
-  "notifications",
 ]);
 
 const FEATURE_ACTIONS: Record<string, () => void> = {
@@ -25,7 +25,8 @@ const FEATURE_ACTIONS: Record<string, () => void> = {
   "open-update-log": () => useRouteStore.getState().navigate("update"),
   "open-settings": () => useRouteStore.getState().navigate("setting"),
   "open-account": () => useRouteStore.getState().navigate("account"),
-  "open-notifications": () => useRouteStore.getState().navigate("notifications"),
+  // 新的通知中心是右侧弹出栏（TaskPanel），不是独立页面。
+  "open-notifications": () => useTaskPanelStore.getState().openPanel(),
 };
 
 export function runNotificationAction(action: NotificationActionRef | null | undefined): boolean {

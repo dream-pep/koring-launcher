@@ -12,7 +12,7 @@ import { create } from "zustand";
 
 /**
  * 任务面板开关状态（Windows 通知中心式右侧浮层）。
- * 独立于路由：切换页面时面板保持打开。
+ * 切换页面时由 TaskPanel 订阅 routeStore 自动收起。
  */
 interface TaskPanelState {
   open: boolean;

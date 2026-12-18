@@ -874,3 +874,22 @@ html[data-transitioning] .silk-snapshot {
     transition: opacity 160ms ease, height 160ms ease !important;
   }
 }
+
+/* 通知 toast（v2 NotificationRuntime）：
+   进入用 animate-pop-in + origin-pointer（从指针触发位置长出来）；
+   关闭 / 左滑到时间 / 点通知后统一向右滑出消失。 */
+@keyframes notification-toast-out-right {
+  from {
+    opacity: 1;
+    transform: translateX(var(--toast-swipe-x, 0px));
+  }
+  to {
+    opacity: 0;
+    transform: translateX(calc(100% + 32px));
+  }
+}
+.notification-toast-exit-right {
+  animation: notification-toast-out-right 240ms ease-in both;
+  pointer-events: none;
+  will-change: transform, opacity;
+}

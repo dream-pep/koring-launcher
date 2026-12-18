@@ -15,17 +15,11 @@ import {
   Inbox,
   Trash2,
   ChevronDown,
-  CheckCircle2,
-  Info,
-  AlertTriangle,
-  XCircle,
-  Loader2,
   ExternalLink,
   Pin,
 } from "lucide-react";
 import { useTaskStore } from "@/stores/taskStore";
 import { useTaskPanelStore } from "@/stores/taskPanelStore";
-import { useNoticeStore, type ToastRecord } from "@/stores/noticeStore";
 import {
   useNotificationStore,
   sortCenterNotifications,
@@ -39,7 +33,13 @@ import { runNotificationAction } from "@/lib/notification-actions";
 import { useRouteStore } from "@/stores/routeStore";
 import { useA11yStore } from "@/stores/a11yStore";
 import { Button } from "@/components/ui/button";
+import { FadeText } from "@/components/ui/fade-text";
 import { TaskCard } from "./TaskCard";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react";
 
 // 退场动画时长（与 duration 保持一致）
 const EXIT_DURATION = 220;
@@ -59,24 +59,6 @@ const exitTransition = { duration: 0.16, ease: EASE_IN };
 
 // 分区/空态整体进出场
 const blockTransition = { duration: 0.22, ease: EASE_OUT };
-
-// 交互通知类型 → 图标与颜色
-const TOAST_META: Record<
-  ToastRecord["type"],
-  { icon: typeof CheckCircle2; color: string; spin?: boolean }
-> = {
-  success: { icon: CheckCircle2, color: "text-green-500" },
-  info: { icon: Info, color: "text-sky-500" },
-  warning: { icon: AlertTriangle, color: "text-amber-500" },
-  error: { icon: XCircle, color: "text-red-500" },
-  loading: { icon: Loader2, color: "text-muted-foreground", spin: true },
-  default: { icon: Info, color: "text-primary" },
-};
-
-// 时间格式：HH:MM
-function formatTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-}
 
 // 分区标题（右侧可带数量徽标）
 function SectionHeader({
@@ -128,84 +110,221 @@ function AnimatedItem({ children, index = 0 }: { children: ReactNode; index?: nu
 }
 
 // 系统通知卡片（通知 v2）
+// - 有长文本时：点击卡片在「简介 ⇄ 长文本」之间切换（用 .fade-text 的原地文字动画）
+// - 可删除的通知：左滑（鼠标/触摸）达到阈值即删除，类似 Apple 通知中心
 function NoticeRow({ notice }: { notice: NotificationRecord }) {
+  const removeNotice = useNotificationStore((s) => s.remove);
+  const markRead = useNotificationStore((s) => s.markRead);
+  const reduceMotion = useA11yStore((s) => s.reduceMotion);
+
+  const hasLongText = Boolean(notice.content && notice.content !== notice.summary);
+  const [expanded, setExpanded] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const offsetRef = useRef(0);
+  const startRef = useRef<{ x: number; y: number; horizontal: boolean } | null>(null);
+  const movedRef = useRef(false);
+  const deleteTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (deleteTimerRef.current !== null) window.clearTimeout(deleteTimerRef.current);
+    },
+    []
+  );
+
+  const setOffsetValue = (value: number) => {
+    offsetRef.current = value;
+    setOffset(value);
+  };
+
+  const removeBySwipe = () => {
+    if (removing) return;
+    setRemoving(true);
+    setOffsetValue(-440);
+    deleteTimerRef.current = window.setTimeout(
+      () => removeNotice(notice.id),
+      reduceMotion ? 0 : 180
+    );
+  };
+
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!notice.isDeletable || removing) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, a, input, textarea, select")) return;
+    startRef.current = { x: event.clientX, y: event.clientY, horizontal: false };
+    movedRef.current = false;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      /* 指针捕获失败不影响后续逻辑 */
+    }
+  };
+
+  const moveDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const start = startRef.current;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!start.horizontal) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        startRef.current = null;
+        return;
+      }
+      start.horizontal = true;
+      setDragging(true);
+    }
+    movedRef.current = true;
+    setOffsetValue(Math.min(0, Math.max(dx, -440)));
+  };
+
+  const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const start = startRef.current;
+    startRef.current = null;
+    setDragging(false);
+    if (!start?.horizontal) {
+      setOffsetValue(0);
+      return;
+    }
+    movedRef.current = true;
+    if (offsetRef.current <= -72) {
+      removeBySwipe();
+    } else {
+      setOffsetValue(0);
+    }
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const cancelDrag = () => {
+    startRef.current = null;
+    setDragging(false);
+    setOffsetValue(0);
+  };
+
+  const handleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (movedRef.current) {
+      movedRef.current = false;
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, a, input, textarea, select")) return;
+    if (!hasLongText) return;
+    markRead(notice.id);
+    setExpanded((value) => !value);
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!hasLongText) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    markRead(notice.id);
+    setExpanded((value) => !value);
+  };
+
+  const displayedText = expanded && hasLongText ? notice.content ?? "" : notice.summary;
+
   return (
-    <div className="notice-surface rounded-[14px] px-3.5 py-2.5">
-      <div className="flex items-start gap-2">
-        <NotificationIconView
-          media={notice.icon}
-          category={notice.category}
-          className="h-7 w-7 shrink-0 rounded-lg"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            {notice.isPinned ? (
-              <Pin className="h-3 w-3 shrink-0 text-amber-500" />
-            ) : null}
-            <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
-              {notice.title}
-            </p>
-            <span className="shrink-0 text-[10px] text-muted-foreground/40">
-              {new Date(notice.notifiedAt).toLocaleDateString("zh-CN")}
-            </span>
-          </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground/60">
-            <span>{NOTIFICATION_CATEGORY_LABELS[notice.category]}</span>
-            {!notice.read ? <span className="text-primary/70">未读</span> : null}
-          </div>
-          {notice.summary ? (
-            <p className="mt-1 line-clamp-2 break-all text-[12px] text-muted-foreground/80">
-              {notice.summary}
-            </p>
-          ) : null}
-          {notice.isProgress ? (
-            <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-primary/10">
-              <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+    <div className="relative overflow-hidden rounded-[14px]" style={{ touchAction: "pan-y" }}>
+      {notice.isDeletable ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 flex items-center justify-end gap-1 bg-red-500 px-3 text-[11px] font-medium text-white"
+          style={{ opacity: Math.min(1, Math.abs(offset) / 60) }}
+        >
+          <Trash2 className="h-3.5 w-3.5" /> 删除
+        </div>
+      ) : null}
+
+      <div
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={cancelDrag}
+        onClick={handleClick}
+        onKeyDown={handleKeyDown}
+        role={hasLongText ? "button" : undefined}
+        tabIndex={hasLongText ? 0 : undefined}
+        aria-expanded={hasLongText ? expanded : undefined}
+        className={clsx(
+          // 静止时卡片与外层容器同半径；滑动/回弹中靠外层 overflow-hidden 统一裁剪，
+          // 卡片自身不再带圆角，否则左边缘上下两个角会和裁剪区错位。
+          "notice-surface px-3.5 py-2.5",
+          offset === 0 && "rounded-[14px]",
+          hasLongText && "cursor-pointer",
+          !dragging && "transition-transform duration-200 ease-out"
+        )}
+        style={{ transform: `translateX(${offset}px)` }}
+      >
+        <div className="flex items-start gap-2">
+          <NotificationIconView
+            media={notice.icon}
+            category={notice.category}
+            className="h-7 w-7 shrink-0 rounded-lg"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              {notice.isPinned ? (
+                <Pin className="h-3 w-3 shrink-0 text-amber-500" />
+              ) : null}
+              <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+                {notice.title}
+              </p>
+              <span className="shrink-0 text-[10px] text-muted-foreground/40">
+                {new Date(notice.notifiedAt).toLocaleDateString("zh-CN")}
+              </span>
             </div>
-          ) : null}
-          {notice.action ? (
-            <button
-              type="button"
-              onClick={() => runNotificationAction(notice.action)}
-              className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] text-primary hover:underline"
-            >
-              <ExternalLink className="w-3 h-3" />
-              {notice.action.type === "link" ? "查看详情" : "前往"}
-            </button>
-          ) : null}
+            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground/60">
+              <span>{NOTIFICATION_CATEGORY_LABELS[notice.category]}</span>
+              {!notice.read ? <span className="text-primary/70">未读</span> : null}
+            </div>
+            {displayedText ? (
+              <div
+                className={clsx(
+                  "mt-1 break-all text-[12px] leading-relaxed text-muted-foreground/80",
+                  expanded && hasLongText ? "whitespace-pre-wrap" : "line-clamp-2"
+                )}
+              >
+                <FadeText value={displayedText} />
+              </div>
+            ) : null}
+            {notice.isProgress ? (
+              <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-primary/10">
+                <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+              </div>
+            ) : null}
+            {notice.action || notice.localAction ? (
+              <button
+                type="button"
+                onClick={() => {
+                  markRead(notice.id);
+                  if (notice.localAction) notice.localAction.onClick();
+                  else runNotificationAction(notice.action);
+                }}
+                className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] text-primary hover:underline"
+              >
+                <ExternalLink className="w-3 h-3" />
+                {notice.localAction?.label ??
+                  (notice.action?.type === "link" ? "查看详情" : "前往")}
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-// 交互通知（toast 历史）卡片
-function ToastRow({ toast }: { toast: ToastRecord }) {
-  const meta = TOAST_META[toast.type];
-  const Icon = meta.icon;
-  return (
-    <div className="notice-surface flex items-start gap-2 rounded-[14px] px-3.5 py-2.5">
-      <Icon
-        className={clsx("w-3.5 h-3.5 mt-0.5 shrink-0", meta.color, meta.spin && "animate-spin")}
-      />
-      <div className="flex-1 min-w-0">
-        <p className="text-[13px] text-foreground/90 break-all">{toast.message}</p>
-        {toast.description && (
-          <p className="text-[11px] text-muted-foreground/70 mt-0.5 break-all">
-            {toast.description}
-          </p>
-        )}
-      </div>
-      <span className="text-[10px] text-muted-foreground/40 shrink-0 tabular-nums">
-        {formatTime(toast.time)}
-      </span>
-    </div>
-  );
-}
-
 /**
  * 任务面板：Windows 通知中心式右侧浮层。
- * 内容优先级：进行中的任务 → 系统通知 → 通知（交互历史）→ 历史任务（默认折叠）。
+ * 内容优先级：进行中的任务 → 通知（统一 v2 结构）→ 历史任务（默认折叠）。
+ * 软件内部的 toast 也写入同一个 notificationStore（category=touse），不再有第二套样式。
  * - 无遮罩，点击面板外部或按 Esc 关闭
  * - 打开时从右侧滑入，关闭时滑出后再卸载
  * - 新条目入场动画；清空通知 / 历史任务时条目滑出后再消失
@@ -222,15 +341,21 @@ export function TaskPanel() {
   const systemNotices = sortCenterNotifications(
     notificationRecords.filter((item) => item.entered && !item.deleted),
   );
-  const navigate = useRouteStore((s) => s.navigate);
-  const toastHistory = useNoticeStore((s) => s.toastHistory);
-  const clearToasts = useNoticeStore((s) => s.clearToasts);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(open);
   const [visible, setVisible] = useState(false);
   // 历史任务记录默认折叠；每次打开面板都回到折叠态
   const [historyOpen, setHistoryOpen] = useState(false);
+
+  // 页面发生跳转（navigate / goBack / 通知里的页面或功能跳转）时，自动收起侧边通知中心。
+  useEffect(() => {
+    return useRouteStore.subscribe((state, prev) => {
+      if (state.current !== prev.current && useTaskPanelStore.getState().open) {
+        useTaskPanelStore.getState().closePanel();
+      }
+    });
+  }, []);
 
   // 挂载 / 进出场动画：打开时等两帧（确保初始位移已绘制）再滑入；关闭时先滑出再卸载
   useEffect(() => {
@@ -290,12 +415,11 @@ export function TaskPanel() {
     };
   }, [open, closePanel]);
 
-  // 清空：通知历史 + 历史任务（进行中 / 已暂停 / 系统公告保留）。
+  // 清空：历史任务（进行中 / 已暂停 / 通知保留）。
   // 条目会先播放滑出动画，AnimatePresence 播完后才真正从视图移除。
   const handleClearAll = useCallback(() => {
-    clearToasts();
     clearHistory();
-  }, [clearToasts, clearHistory]);
+  }, [clearHistory]);
 
   if (!mounted) return null;
 
@@ -306,12 +430,11 @@ export function TaskPanel() {
     (t) => t.status === "completed" || t.status === "failed" || t.status === "cancelled",
   );
 
-  const hasClearable = toastHistory.length > 0 || completedTasks.length > 0;
+  const hasClearable = completedTasks.length > 0;
   const isEmpty =
     activeTasks.length === 0 &&
     pausedTasks.length === 0 &&
     systemNotices.length === 0 &&
-    toastHistory.length === 0 &&
     completedTasks.length === 0;
 
   return (
@@ -367,7 +490,7 @@ export function TaskPanel() {
                   variant="ghost"
                   size="sm"
                   onClick={handleClearAll}
-                  title="清空通知与历史任务"
+                  title="清空历史任务"
                   className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-destructive"
                 >
                   <Trash2 className="w-3 h-3" />
@@ -438,21 +561,9 @@ export function TaskPanel() {
                     transition={blockTransition}
                     className="flex flex-col gap-2.5"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <SectionHeader title="通知" count={systemNotices.length} />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          closePanel();
-                          navigate("notifications");
-                        }}
-                        className="cursor-pointer text-[11px] text-primary hover:underline"
-                      >
-                        查看全部
-                      </button>
-                    </div>
+                    <SectionHeader title="通知" count={systemNotices.length} />
                     <AnimatePresence initial={false}>
-                      {systemNotices.slice(0, 5).map((n, i) => (
+                      {systemNotices.map((n, i) => (
                         <AnimatedItem key={n.id} index={i}>
                           <NoticeRow notice={n} />
                         </AnimatedItem>
@@ -461,29 +572,7 @@ export function TaskPanel() {
                   </motion.section>
                 )}
 
-                {/* 3. 通知（程序交互过程中产生的 toast 历史） */}
-                {toastHistory.length > 0 && (
-                  <motion.section
-                    key="toasts"
-                    layout="position"
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8, transition: exitTransition }}
-                    transition={blockTransition}
-                    className="flex flex-col gap-2.5"
-                  >
-                    <SectionHeader title="通知" count={toastHistory.length} />
-                    <AnimatePresence initial={false}>
-                      {toastHistory.map((t, i) => (
-                        <AnimatedItem key={t.id} index={i}>
-                          <ToastRow toast={t} />
-                        </AnimatedItem>
-                      ))}
-                    </AnimatePresence>
-                  </motion.section>
-                )}
-
-                {/* 4. 历史任务（最低优先级，默认折叠） */}
+                {/* 3. 历史任务（最低优先级，默认折叠） */}
                 {completedTasks.length > 0 && (
                   <motion.section
                     key="history"

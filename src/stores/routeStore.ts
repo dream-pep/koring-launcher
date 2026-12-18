@@ -14,7 +14,6 @@ export type RouteKey =
   | "account"
   | "gallery"
   | "task-queue"
-  | "notifications"
   | "update"
   | "forced-update"
   | "device-blocked"
@@ -103,7 +102,6 @@ export const allRoutes: RouteItem[] = [
   // 创建房间：联机页的二级子页（进入后自动匹配「对局域网开放」的实例）
   { key: "play-link/create", label: "创建房间", path: "/play-link/create", hidden: true, backable: true },
   { key: "task-queue", label: "任务队列", path: "/task-queue", hidden: true },
-  { key: "notifications", label: "通知中心", path: "/notifications", hidden: true, backable: true },
   { key: "update", label: "更新日志", path: "/update", hidden: true, backable: true },
   // 强制升级页：随版本策略出现，顶栏用 OOBE 样式（无返回、无主导航）
   { key: "forced-update", label: "强制升级", path: "/forced-update", hidden: true },

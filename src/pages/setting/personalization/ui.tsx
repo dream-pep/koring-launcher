@@ -58,14 +58,7 @@ export function UiSetting() {
               />
             </SettingCard>
 
-            <SettingCard>
-              <SettingSwitch
-                label="任务队列按钮"
-                desc="在标题栏右侧显示任务队列入口（安装/下载进度）"
-                checked={ui?.showTaskButton ?? true}
-                onChange={(v) => setUi({ showTaskButton: v })}
-              />
-            </SettingCard>
+            {/* 顶栏旧的通知中心入口已隐藏；通知统一走右侧的通知中心弹出栏 */}
 
             {/* 仅测试版 / 开发版有徽章可隐藏；正式版不显示这一项 */}
             {BUILD_MODE !== "run" && (

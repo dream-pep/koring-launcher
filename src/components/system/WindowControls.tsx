@@ -1,10 +1,8 @@
 import { useState, useEffect } from "react";
 import { BUILD_MODE } from "@/lib/mode";
-import { TaskButton } from "@/components/task/TaskButton";
 import { NotificationButton } from "@/components/system/NotificationButton";
 import { Badge } from "@/components/ui/badge";
 import { useRouteStore } from "@/stores/routeStore";
-import { useConfigStore } from "@/stores/configStore";
 import { useBuildBadgeStore } from "@/stores/buildBadgeStore";
 import { Info } from "lucide-react";
 import clsx from "clsx";
@@ -29,7 +27,6 @@ export function WindowControls({
 }: WindowControlsProps) {
   const [isMaximized, setIsMaximized] = useState(false);
   const navigate = useRouteStore((s) => s.navigate);
-  const showTaskButton = useConfigStore((s) => s.config.ui?.showTaskButton ?? true);
   // 「暂时关闭非正式版提示徽章」：仅本次运行有效（不写配置，重启恢复）
   const badgeHiddenTemporarily = useBuildBadgeStore((s) => s.hidden);
 
@@ -52,7 +49,7 @@ export function WindowControls({
   const showBadge = BUILD_MODE !== "run" && !badgeHiddenTemporarily;
   const badgeLabel = BUILD_MODE === "dev" ? "DEV" : "BETA";
 
-  const showTask = !isSub && !isOobe && !isBlocked && showTaskButton;
+  // 顶栏旧的通知中心（任务面板）入口已隐藏：通知统一走新的 NotificationButton。
   const showNotifications = !isSub && !isOobe && !isBlocked;
   const showInfo = isOobe && !isBlocked;
 
@@ -71,17 +68,6 @@ export function WindowControls({
           {badgeLabel}
         </Badge>
       )}
-
-      <div
-        className="overflow-hidden transition-[scale,width,opacity,margin] duration-300 ease-spring"
-        style={{
-          width: showTask ? 27 : 0,
-          opacity: showTask ? 1 : 0,
-          marginRight: showTask ? 2 : 0,
-        }}
-      >
-        <TaskButton />
-      </div>
 
       <div
         className="overflow-hidden transition-[scale,width,opacity,margin] duration-300 ease-spring"

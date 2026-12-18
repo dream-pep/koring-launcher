@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentType } from "react";
 import {
   AlertTriangle,
+  CheckCircle2,
   Gift,
   Info,
   Megaphone,
@@ -9,6 +10,7 @@ import {
   ShieldCheck,
   Sparkles,
   UserRound,
+  XCircle,
 } from "lucide-react";
 import type {
   NotificationCategory,
@@ -30,6 +32,8 @@ export const NOTIFICATION_ICON_PRESETS = {
   warning: AlertTriangle,
   shield: ShieldCheck,
   sparkles: Sparkles,
+  success: CheckCircle2,
+  error: XCircle,
 } satisfies Record<string, ComponentType<{ className?: string }>>;
 
 export type NotificationIconPresetKey = keyof typeof NOTIFICATION_ICON_PRESETS;
