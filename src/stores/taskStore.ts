@@ -13,9 +13,23 @@ import type {
 
 const STORAGE_KEY = "koring-task-history";
 const MAX_HISTORY = 50;
+/** 单个任务内存中保留的日志条数上限（安装/下载时 @xmcl 会持续推送进度行） */
+const MAX_LOGS_PER_TASK = 400;
+/** 写入 localStorage 时每个任务只保留末尾若干条（历史任务不需要完整日志） */
+const MAX_PERSISTED_LOGS = 120;
 
 function generateId(): string {
   return `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * 追加一条日志并截断到上限。
+ * 直接 `[...logs, log]` 会让长任务（下载几千个文件）无限增长，并且每次推送都复制整个数组。
+ */
+function appendLog(logs: TaskLog[], log: TaskLog): TaskLog[] {
+  const next = logs.length >= MAX_LOGS_PER_TASK ? logs.slice(logs.length - MAX_LOGS_PER_TASK + 1) : logs.slice();
+  next.push(log);
+  return next;
 }
 
 function loadHistory(): Task[] {
@@ -23,7 +37,11 @@ function loadHistory(): Task[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, MAX_HISTORY) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(0, MAX_HISTORY).map((task: Task) => ({
+      ...task,
+      logs: Array.isArray(task.logs) ? task.logs.slice(-MAX_PERSISTED_LOGS) : [],
+    }));
   } catch {
     return [];
   }
@@ -33,7 +51,8 @@ function saveHistory(tasks: Task[]) {
   try {
     const completed = tasks
       .filter((t) => t.status === "completed" || t.status === "failed" || t.status === "cancelled")
-      .slice(0, MAX_HISTORY);
+      .slice(0, MAX_HISTORY)
+      .map((t) => (t.logs.length > MAX_PERSISTED_LOGS ? { ...t, logs: t.logs.slice(-MAX_PERSISTED_LOGS) } : t));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(completed));
   } catch {
     /* ignore quota errors */
@@ -80,7 +99,7 @@ function listenToSidecarEvents(taskId: string) {
           const log: TaskLog = { time: Date.now(), level: data.level as "info" | "warn" | "error", message: data.message as string };
           const current = useTaskStore.getState().tasks.find((t) => t.id === taskId);
           if (current) {
-            updateTask(taskId, { logs: [...current.logs, log] });
+            updateTask(taskId, { logs: appendLog(current.logs, log) });
           }
           break;
         }
@@ -134,7 +153,7 @@ function listenToSidecarEvents(taskId: string) {
             status: "failed",
             xmclState: "failed",
             finishedAt: Date.now(),
-            logs: cur ? [...cur.logs, errLog] : [errLog],
+            logs: cur ? appendLog(cur.logs, errLog) : [errLog],
           });
           eventListeners.get(taskId)?.();
           eventListeners.delete(taskId);
@@ -274,7 +293,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
                 ...t,
                 status: "failed" as const,
                 finishedAt: Date.now(),
-                logs: [...t.logs, { time: Date.now(), level: "error" as const, message: String(err) }],
+                logs: appendLog(t.logs, { time: Date.now(), level: "error" as const, message: String(err) }),
               }
             : t,
         ),
@@ -428,7 +447,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
                   ...t,
                   status: "failed" as const,
                   finishedAt: Date.now(),
-                  logs: [...t.logs, { time: Date.now(), level: "error" as const, message: String(err) }],
+                  logs: appendLog(t.logs, { time: Date.now(), level: "error" as const, message: String(err) }),
                 }
               : t,
           ),
@@ -467,7 +486,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         const log: TaskLog = { time: Date.now(), level, message };
         set((state) => ({
           tasks: state.tasks.map((t) =>
-            t.id === id ? { ...t, logs: [...t.logs, log] } : t,
+            t.id === id ? { ...t, logs: appendLog(t.logs, log) } : t,
           ),
         }));
       },
@@ -497,7 +516,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
                   ...t,
                   status: "failed" as const,
                   finishedAt: Date.now(),
-                  logs: [...t.logs, { time: Date.now(), level: "error" as const, message }],
+                  logs: appendLog(t.logs, { time: Date.now(), level: "error" as const, message }),
                 }
               : t,
           );

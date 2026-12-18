@@ -13,9 +13,27 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { createLogger } from './logger';
 
-const { nativeImage } = electron;
+const { nativeImage, screen } = electron;
 
 const log = createLogger('background-image');
+
+/**
+ * 壁纸落盘的目标长边。
+ *
+ * 按主显示器物理像素估算（窗口最大也就屏幕那么大，cover 显示不需要更大），
+ * 限制在 1280–2560 之间：之前固定 4096 会让 4K 壁纸解码后常驻数百 MB。
+ */
+export function screenMaxEdge(): number {
+  try {
+    const display = screen.getPrimaryDisplay();
+    const pixels = Math.max(display.size.width, display.size.height) * (display.scaleFactor || 1);
+    if (!Number.isFinite(pixels) || pixels <= 0) return 2560;
+    return Math.min(2560, Math.max(1280, Math.round(pixels)));
+  } catch {
+    // 显示器信息不可用（无窗口/早期调用）时退回保守值
+    return 2560;
+  }
+}
 
 export interface OptimizedBackground {
   /** 实际使用的文件路径（优化后文件；无需优化时为原始缓存文件） */

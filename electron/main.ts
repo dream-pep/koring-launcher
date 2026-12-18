@@ -29,7 +29,7 @@ import { registerStorageHandlers } from './handlers/storage';
 import { terracottaService } from './core/terracotta';
 import { updateService } from './updater';
 import { saveConfig, configExists, getConfig, flushConfig, configPath } from './config';
-import { findCachedBackgroundRaw, optimizeBackgroundFile, recoverBackgroundFromDataUrl } from './core/background-image';
+import { findCachedBackgroundRaw, optimizeBackgroundFile, recoverBackgroundFromDataUrl, screenMaxEdge } from './core/background-image';
 import { registerResourceSchemePrivileges, registerResourceProtocol } from './resource-protocol';
 import {
   DEEP_LINK_PROTOCOL,
@@ -185,7 +185,7 @@ function migrateBackgroundDataUrlToPath(config: ReturnType<typeof getConfig>): v
     const userDataDir = app.getPath('userData');
     const raw = findCachedBackgroundRaw(userDataDir) ?? recoverBackgroundFromDataUrl(bg.image, userDataDir);
     if (!raw) return;
-    const result = optimizeBackgroundFile(raw, 4096);
+    const result = optimizeBackgroundFile(raw, screenMaxEdge());
     if (!result || !result.filePath) return;
     bg.image = result.filePath;
     saveConfig(config);

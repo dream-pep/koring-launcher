@@ -51,11 +51,19 @@ function isOpaqueMime(type: string): boolean {
 }
 
 /**
+ * 无法解码（跨域 fetch 被拒 / 格式不支持 / 画布不可用）时退回原始 URL：
+ * 不降采样，但保证图片仍能显示，避免「接入资源管理反而白屏」。
+ */
+function fallbackToSource(source: string): ImageDecodeResult {
+  return { url: source, width: 0, height: 0, bytes: 0, downscaled: false };
+}
+
+/**
  * 解码图片为「长边不超过 maxDimension」的对象 URL。
  * - 源图较小：原样转对象 URL（零损耗，视觉 100% 一致）；
  * - 源图较大：整图解码 → 等比绘制到小画布（编码 JPEG/PNG）→ 转对象 URL，
  *   原始大位图随即 close()，稳态内存远低于让浏览器常驻原始解码。
- * 失败返回 null（调用方自行降级，不抛异常）。
+ * 失败返回原图 URL（调用方自行降级，不抛异常）。
  */
 export async function decodeImageSource(
   source: string,
@@ -64,15 +72,15 @@ export async function decodeImageSource(
   const maxDimension = clamp(options.maxDimension ?? 1024, 64, 8192);
   try {
     const blob = await fetchBlob(source);
-    if (!blob) return null;
+    if (!blob) return fallbackToSource(source);
 
     const bitmap = await decodeToBitmap(blob);
-    if (!bitmap) return null;
+    if (!bitmap) return fallbackToSource(source);
 
     const { width, height } = bitmap;
     if (width <= 0 || height <= 0) {
       bitmap.close();
-      return null;
+      return fallbackToSource(source);
     }
 
     const longEdge = Math.max(width, height);
@@ -90,7 +98,7 @@ export async function decodeImageSource(
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       bitmap.close();
-      return null;
+      return fallbackToSource(source);
     }
     ctx.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
     bitmap.close();
@@ -103,7 +111,7 @@ export async function decodeImageSource(
     const url = URL.createObjectURL(outBlob);
     return { url, width: targetWidth, height: targetHeight, bytes: outBlob.size, downscaled: true };
   } catch {
-    return null;
+    return fallbackToSource(source);
   }
 }
 

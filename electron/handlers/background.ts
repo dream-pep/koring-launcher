@@ -9,6 +9,7 @@ import {
   importUserVideo,
   isManagedBackgroundFile,
   isPathInside,
+  screenMaxEdge,
 } from '../core/background-image';
 import { backgroundResourceUrl } from '../resource-protocol';
 
@@ -144,7 +145,7 @@ export function registerBackgroundHandlers() {
   // 返回【文件路径】（配置文件以路径存储，不再使用 BASE64 dataURL）
   ipcMain.handle('background:import', async (_event, payload: { srcPath: string; maxEdge?: number }) => {
     try {
-      const result = importUserBackground(payload.srcPath, payload.maxEdge || 4096);
+      const result = importUserBackground(payload.srcPath, payload.maxEdge || screenMaxEdge());
       return { success: true, data: result, error: null };
     } catch (e: unknown) {
       return { success: false, data: null, error: String(e) };

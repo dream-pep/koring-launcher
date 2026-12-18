@@ -16,6 +16,8 @@ interface CacheEntry<T> {
   value: T;
   /** 写入时间 */
   at: number;
+  /** 写入时的 TTL：用于后台清理过期条目（不必等下次读取） */
+  ttl: number;
 }
 
 /** 常见 TTL（毫秒）：按数据变化频率分档 */
@@ -28,14 +30,45 @@ export const CACHE_TTL = {
   long: 10 * 60_000,
 } as const;
 
+/**
+ * 缓存容量上限（防「边输入边搜」这类高频 key 把整份结果长期留在内存里）。
+ * - 条数上限：每个 key 对应一份完整响应（Mod 搜索一页几十条），120 条足够覆盖常用页面；
+ * - 超限后按 LRU（Map 插入顺序 + 命中时移到队尾）淘汰最久未使用的条目。
+ */
+const MAX_ENTRIES = 120;
+
 const entries = new Map<string, CacheEntry<unknown>>();
 const inflight = new Map<string, Promise<unknown>>();
+
+/** 命中时移到队尾，维持 Map 的插入顺序 = LRU 顺序 */
+function touch(key: string, entry: CacheEntry<unknown>): void {
+  entries.delete(key);
+  entries.set(key, entry);
+}
+
+/** 淘汰过期条目 + 超容量后按 LRU 逐出（每次写入后调用，成本很低） */
+function prune(): void {
+  const now = Date.now();
+  for (const [key, entry] of entries) {
+    if (now - entry.at >= entry.ttl) entries.delete(key);
+  }
+  while (entries.size > MAX_ENTRIES) {
+    const oldest = entries.keys().next();
+    if (oldest.done) break;
+    entries.delete(oldest.value);
+  }
+}
 
 /** 同步读缓存（未命中或已过期返回 undefined），用于页面初始 state，避免闪一下骨架屏 */
 export function peek<T>(key: string, ttlMs: number): T | undefined {
   const hit = entries.get(key) as CacheEntry<T> | undefined;
   if (!hit) return undefined;
-  if (Date.now() - hit.at >= ttlMs) return undefined;
+  if (Date.now() - hit.at >= ttlMs) {
+    // 过期即删：陈旧条目没有保留价值，留在这里只会占内存
+    entries.delete(key);
+    return undefined;
+  }
+  touch(key, hit);
   return hit.value;
 }
 
@@ -54,7 +87,8 @@ export function cached<T>(key: string, ttlMs: number, fetcher: () => Promise<T>)
 
   const promise = fetcher()
     .then((value) => {
-      entries.set(key, { value, at: Date.now() });
+      entries.set(key, { value, at: Date.now(), ttl: ttlMs });
+      prune();
       return value;
     })
     .finally(() => {
@@ -66,8 +100,9 @@ export function cached<T>(key: string, ttlMs: number, fetcher: () => Promise<T>)
 }
 
 /** 主动写入（拿写操作的返回值刷新缓存，例如安装完成后的实例信息） */
-export function put<T>(key: string, value: T): void {
-  entries.set(key, { value, at: Date.now() });
+export function put<T>(key: string, value: T, ttlMs = CACHE_TTL.medium): void {
+  entries.set(key, { value, at: Date.now(), ttl: ttlMs });
+  prune();
 }
 
 /**

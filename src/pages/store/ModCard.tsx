@@ -10,6 +10,7 @@
 
 import { Download, Package, ChevronRight } from "lucide-react";
 import type { ModSearchResult } from "@/api/mods";
+import { ManagedImage } from "@/resources/ManagedImage";
 
 // 格式化下载量（如 1234567 -> 123.4万）
 function formatDownloads(count: number): string {
@@ -39,17 +40,15 @@ export function ModCard({ mod, actionLabel = "安装", onOpen }: ModCardProps) {
       onClick={() => onOpen(mod)}
       aria-label={`${actionLabel}：${mod.name}`}
     >
-      {/* 图标 */}
+      {/* 图标：列表里实际只显示 48px，远端原图（常见 400px+）交给资源管理降采样 */}
       <div className="w-12 h-12 rounded-lg overflow-hidden bg-foreground/[0.05] dark:bg-white/[0.05] flex items-center justify-center shrink-0">
         {mod.iconUrl ? (
-          <img
-            src={mod.iconUrl}
+          <ManagedImage
+            source={mod.iconUrl}
+            maxDimension={96}
             alt={mod.name}
-            loading="lazy"
             className="w-full h-full object-cover"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = "none";
-            }}
+            errorFallback={<Package className="w-5 h-5 text-muted-foreground/40" />}
           />
         ) : (
           <Package className="w-5 h-5 text-muted-foreground/40" />

@@ -116,7 +116,9 @@ const SilkPlane = forwardRef(function SilkPlane(
         attempts.current += 1;
         try {
           if (gl.domElement.width > 0) {
-            const dataUrl = gl.domElement.toDataURL("image/png");
+            // JPEG 而非 PNG：快照只用于转场期间顶替 WebGL 画面（丝绸是平滑渐变，画质无损感），
+            // 但 base64 体积能小一个数量级，避免每张卡片长期占着一份几 MB 的字符串。
+            const dataUrl = gl.domElement.toDataURL("image/jpeg", 0.85);
             if (dataUrl.length > 2000) {
               captured.current = true;
               onSnapshot(dataUrl);
@@ -157,6 +159,26 @@ const Silk = ({
   onSnapshot,
 }: SilkProps) => {
   const meshRef = useRef<Mesh>(null);
+  const glRef = useRef<{ forceContextLoss?: () => void } | null>(null);
+
+  // 卸载时主动丢弃 WebGL 上下文：卡片会随路由反复挂载/卸载，
+  // 只等浏览器自己回收时，GPU 进程里常会残留一批上下文（每个都占显存/内存）。
+  useEffect(() => {
+    return () => {
+      const gl = glRef.current;
+      glRef.current = null;
+      if (!gl?.forceContextLoss) return;
+      // 延后一拍：先让 react-three-fiber 自己完成 dispose，再强制丢弃上下文，
+      // 否则可能在已销毁的上下文上重复释放并打印错误。
+      setTimeout(() => {
+        try {
+          gl.forceContextLoss?.();
+        } catch {
+          // 上下文已丢失/已释放时忽略
+        }
+      }, 0);
+    };
+  }, []);
 
   const uniforms = useMemo(
     () => ({
@@ -172,8 +194,13 @@ const Silk = ({
 
   return (
     <Canvas
-      dpr={[1, 1.5]}
+      // dpr 上限 1：丝绸是纯色 + 噪声的平滑画面，1.5 倍渲染在视觉上几乎没有差异，
+      // 但帧缓冲/纹理内存按面积算要多出约 1.25 倍
+      dpr={[1, 1]}
       frameloop="demand"
+      onCreated={({ gl }) => {
+        glRef.current = gl as unknown as { forceContextLoss?: () => void };
+      }}
       style={{
         position: "absolute",
         inset: 0,

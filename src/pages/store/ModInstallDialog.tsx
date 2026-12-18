@@ -18,6 +18,7 @@ import { useInstanceStore } from "@/stores/instanceStore";
 import { useConfigStore } from "@/stores/configStore";
 import { useTaskStore } from "@/stores/taskStore";
 import { Modal } from "@/components/ui/modal";
+import { ManagedImage } from "@/resources/ManagedImage";
 
 interface ModInstallDialogProps {
   mod: ModSearchResult | null;
@@ -119,8 +120,17 @@ export function ModInstallDialog({ mod, gameVersion, loader, onClose }: ModInsta
         <div className="flex items-center justify-between px-6 py-4 border-b border-border/30 dark:border-white/[0.04]">
           <div className="flex items-center gap-3 min-w-0">
             {activeMod.iconUrl ? (
-              <img src={activeMod.iconUrl} alt={activeMod.name} className="w-9 h-9 rounded-lg object-cover shrink-0"
-                onError={(e) => ((e.target as HTMLImageElement).style.display = "none")} />
+              <ManagedImage
+                source={activeMod.iconUrl}
+                maxDimension={96}
+                alt={activeMod.name}
+                className="w-9 h-9 rounded-lg object-cover shrink-0"
+                errorFallback={
+                  <div className="w-9 h-9 rounded-lg bg-foreground/[0.05] dark:bg-white/[0.05] flex items-center justify-center shrink-0">
+                    <Package className="w-4.5 h-4.5 text-muted-foreground/50" />
+                  </div>
+                }
+              />
             ) : (
               <div className="w-9 h-9 rounded-lg bg-foreground/[0.05] dark:bg-white/[0.05] flex items-center justify-center shrink-0">
                 <Package className="w-4.5 h-4.5 text-muted-foreground/50" />
