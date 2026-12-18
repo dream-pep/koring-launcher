@@ -672,7 +672,7 @@ export function StorageSetting() {
                   {imageCache
                     ? `${formatBytes(imageCache.bytes)} · ${imageCache.files.toLocaleString()} 个文件`
                     : "统计中…"}
-                  <span className="ml-2 text-muted-foreground/70">新闻 / 商店封面降采样后的本地缓存</span>
+                  <span className="ml-2 text-muted-foreground/70">新闻 / 商店封面降采样后的本地缓存，超过 7 天未使用会自动清理</span>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">

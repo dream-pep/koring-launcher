@@ -34,6 +34,14 @@ const MAX_SOURCE_BYTES = 12 * 1024 * 1024;
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const CACHE_MAX_FILES = 400;
 const CACHE_MAX_BYTES = 96 * 1024 * 1024;
+/** 命中缓存时刷新 mtime 的最小间隔（避免每次读取都写盘） */
+const TOUCH_THROTTLE_MS = 60 * 60 * 1000;
+/** 自动清理间隔（进程存活期间定期执行） */
+const AUTO_SWEEP_INTERVAL_MS = 12 * 60 * 60 * 1000;
+/** 启动后首次自动清理的延迟：避开首屏加载高峰 */
+const AUTO_SWEEP_START_DELAY_MS = 5_000;
+/** 写入中途残留的临时文件最长保留时间 */
+const TMP_MAX_AGE_MS = 60 * 60 * 1000;
 const USER_AGENT = 'koring-launcher-image-proxy';
 
 /** 受管缓存文件名：40 位 sha1 + 编码后缀 */
@@ -131,10 +139,21 @@ function cacheKeyFor(url: string, maxEdge: number): string {
 function findCachedFile(dir: string, key: string): { fileName: string; bytes: number } | null {
   for (const ext of ['jpg', 'png']) {
     const fileName = `${key}.${ext}`;
+    const full = path.join(dir, fileName);
     try {
-      const stat = fs.statSync(path.join(dir, fileName));
+      const stat = fs.statSync(full);
       if (!stat.isFile()) continue;
       if (Date.now() - stat.mtimeMs > CACHE_TTL_MS) continue;
+      // 命中即刷新 mtime（节流：一小时内不重复写），让「7 天未使用」中的
+      // 「使用」指真正被页面取用过，而不只是文件被创建过。
+      if (Date.now() - stat.mtimeMs > TOUCH_THROTTLE_MS) {
+        try {
+          const now = new Date();
+          fs.utimesSync(full, now, now);
+        } catch {
+          // 时间戳写失败不影响读取
+        }
+      }
       return { fileName, bytes: stat.size };
     } catch {
       // 不存在 / 不可读：继续试下一个后缀
@@ -394,4 +413,100 @@ export function clearImageCache(): { removed: number; freedBytes: number } {
   }
   log.info(`清空图片缓存：${removed} 个文件，释放 ${freedBytes} 字节`);
   return { removed, freedBytes };
+}
+
+// ---------------------------------------------------------------------------
+// 自动清理（无开关，始终启用）
+// ---------------------------------------------------------------------------
+
+/**
+ * 删除超过 7 天未被使用的缓存文件。
+ *
+ * 「未被使用」由 mtime 表达：命中缓存时会刷新 mtime（见 findCachedFile），
+ * 所以长期没人访问的图片才会到期消失；常看的封面会一直被续期。
+ * 顺带清掉写入中断残留的临时文件（超过 1 小时）。
+ */
+export function sweepImageCache(): { removed: number; freedBytes: number } {
+  const dir = imageCacheDir();
+  let removed = 0;
+  let freedBytes = 0;
+  const now = Date.now();
+
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    // 目录还没建立：没有可清理的内容
+    return { removed, freedBytes };
+  }
+
+  for (const name of names) {
+    const managed = MANAGED_FILE_RE.test(name);
+    if (!managed && !TMP_FILE_RE.test(name)) continue;
+    const full = path.join(dir, name);
+    try {
+      const stat = fs.statSync(full);
+      if (!stat.isFile()) continue;
+      const maxAge = managed ? CACHE_TTL_MS : TMP_MAX_AGE_MS;
+      if (now - stat.mtimeMs < maxAge) continue;
+      fs.unlinkSync(full);
+      removed += 1;
+      if (managed) freedBytes += stat.size;
+    } catch {
+      // 占用/权限问题：下次再试
+    }
+  }
+
+  if (removed > 0) log.info(`自动清理图片缓存：${removed} 个文件，释放 ${freedBytes} 字节`);
+  return { removed, freedBytes };
+}
+
+let sweepKickoff: ReturnType<typeof setTimeout> | null = null;
+let sweepTimer: ReturnType<typeof setInterval> | null = null;
+
+/** 定时器不阻止进程退出（DOM 与 Node 的返回值类型不同，这里统一按结构处理） */
+function unrefTimer(handle: unknown): void {
+  (handle as { unref?: () => void } | null)?.unref?.();
+}
+
+/** 启动自动清理：启动 5 秒后跑一次，之后每 12 小时一次 */
+export function startImageCacheAutoSweep(): void {
+  if (sweepKickoff || sweepTimer) return;
+
+  sweepKickoff = setTimeout(() => {
+    sweepKickoff = null;
+    try {
+      sweepImageCache();
+    } catch (e) {
+      log.warn('图片缓存自动清理失败', e);
+    }
+  }, AUTO_SWEEP_START_DELAY_MS);
+  unrefTimer(sweepKickoff);
+
+  sweepTimer = setInterval(() => {
+    try {
+      sweepImageCache();
+    } catch (e) {
+      log.warn('图片缓存自动清理失败', e);
+    }
+  }, AUTO_SWEEP_INTERVAL_MS);
+  unrefTimer(sweepTimer);
+
+  log.info(
+    `图片缓存自动清理已启用：${Math.round(CACHE_TTL_MS / 86_400_000)} 天未使用即删除，每 ${Math.round(
+      AUTO_SWEEP_INTERVAL_MS / 3_600_000,
+    )} 小时检查一次`,
+  );
+}
+
+/** 退出前清理定时器 */
+export function stopImageCacheAutoSweep(): void {
+  if (sweepKickoff) {
+    clearTimeout(sweepKickoff);
+    sweepKickoff = null;
+  }
+  if (sweepTimer) {
+    clearInterval(sweepTimer);
+    sweepTimer = null;
+  }
 }
