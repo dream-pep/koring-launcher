@@ -17,10 +17,6 @@ import {
 import { resolveInstanceDataDir } from '../core/instance';
 import { handleResult } from './ipc-result';
 
-function ok<T>(data: T) {
-  return { success: true, data, error: null };
-}
-
 /** 从 payload 中取实例路径（缺省当空字符串，核心函数会按空处理） */
 function readInstancePath(payload: { instancePath?: unknown } | null | undefined): string {
   const instancePath = payload?.instancePath;
