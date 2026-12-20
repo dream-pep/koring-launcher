@@ -43,6 +43,8 @@ export function isDebugMode(): boolean {
 
 let logStream: fs.WriteStream | null = null;
 let cachedFilePath: string | null = null;
+/** 当前日志文件已写入的字节数（打开时取文件现有大小，写入时累加），超过上限即轮转 */
+let logBytes = 0;
 
 export function getLogFilePath(): string | null {
   if (!isDebugMode()) return null;
@@ -54,22 +56,51 @@ function openLogStream(): void {
   if (logStream) return;
   const filePath = getLogFilePath();
   if (!filePath) return;
+  logBytes = 0;
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    if (fs.existsSync(filePath) && fs.statSync(filePath).size > MAX_LOG_BYTES) {
-      try {
-        fs.renameSync(filePath, `${filePath}.old`);
-      } catch {
-        // 轮转失败不阻塞
+    if (fs.existsSync(filePath)) {
+      logBytes = fs.statSync(filePath).size;
+      if (logBytes > MAX_LOG_BYTES) {
+        try {
+          fs.renameSync(filePath, `${filePath}.old`);
+        } catch {
+          // 轮转失败不阻塞（本次打开不再重试，避免每写一行都触发轮转）
+        }
+        logBytes = 0;
       }
     }
   } catch {
     // 目录不可用等
   }
-  logStream = fs.createWriteStream(filePath, { flags: 'a', encoding: 'utf8' });
-  logStream.on('error', () => {
-    logStream = null;
+  const stream = fs.createWriteStream(filePath, { flags: 'a', encoding: 'utf8' });
+  stream.on('error', () => {
+    if (logStream === stream) logStream = null;
   });
+  logStream = stream;
+}
+
+/** 写入一行日志；本次会话内超过上限也会轮转（关闭当前流 → 改名 .old → 重新打开） */
+function writeLogLine(text: string): void {
+  openLogStream();
+  if (!logStream) return;
+  logStream.write(text);
+  logBytes += Buffer.byteLength(text);
+  if (logBytes > MAX_LOG_BYTES) {
+    const old = logStream;
+    logStream = null;
+    // 等旧流把缓冲写完再改名，避免截断最后几行；改名期间的新日志会写进新文件
+    old.end(() => {
+      const filePath = cachedFilePath;
+      if (filePath && !logStream) {
+        try {
+          fs.renameSync(filePath, `${filePath}.old`);
+        } catch {
+          // 轮转失败不阻塞（下次打开时再按大小判断）
+        }
+      }
+    });
+  }
 }
 
 function pad(n: number): string {
@@ -132,10 +163,7 @@ function write(scope: string, level: LogLevel, args: unknown[]): void {
     else console.debug(line);
   }
   if (!enabled) return;
-  openLogStream();
-  if (logStream) {
-    logStream.write(`${line}\n`);
-  }
+  writeLogLine(`${line}\n`);
 }
 
 function makeLogger(scope: string): Logger {
