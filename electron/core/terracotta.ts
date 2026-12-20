@@ -6,6 +6,7 @@
  * - 运行时下载安装（GitHub Release 资产 tar.gz → zlib.gunzipSync + 手写 tar 解包）
  * - `terracotta --hmcl <portFile>` 启动、端口文件发现、自适应 `/state` 轮询、状态广播
  *   （房间内 / 状态过渡中 500ms，空闲 5s；进程不在运行时不轮询）
+ * - 按需启动：启动器启动时只做轻量准备（不拉起进程），首次使用联机时才安装 / 启动
  * - 开房 / 加入 / 重置 / 退出等控制
  *
  * ⚠️ 关键事实（Windows）：`--hmcl` 进程只是引导进程，写完端口文件后就会退出；
@@ -58,6 +59,8 @@ const POLL_INTERVAL_MS = 500;
 const IDLE_POLL_INTERVAL_MS = 5_000;
 /** 开房 / 加入 / 重置 / 状态变化后保持快速轮询的时长（等上游状态机落定） */
 const POLL_BOOST_MS = 5_000;
+/** 未安装时，启动器启动后多久在后台预下载联机组件（只下载不启动进程） */
+const PREFETCH_DELAY_MS = 30_000;
 /** 非房间内：仅延迟变化时最长多久广播一次（UI 只在房间内用延迟画折线） */
 const IDLE_LATENCY_BROADCAST_MS = 30_000;
 /** 连续轮询失败多少次视为服务已退出 */
@@ -538,6 +541,11 @@ export class TerracottaService {
   /** 已告警过的不可用自定义路径（同一路径只 warn 一次） */
   private warnedBinaryPath = '';
 
+  /** 是否允许「首次按需使用时自动准备并启动」（ensureReady 置位，用掉一次即清除） */
+  private autoStartArmed = false;
+  /** 未安装时的后台预下载定时器 */
+  private prefetchTimer: ReturnType<typeof setTimeout> | null = null;
+
   /** 由 IPC handler 在注册时注入广播函数 */
   setBroadcaster(broadcaster: TcBroadcaster | null): void {
     this.broadcaster = broadcaster;
@@ -782,10 +790,45 @@ export class TerracottaService {
   // ---------- 启动 / 停止 ----------
 
   /**
-   * 启动器默认启动时调用：先确保联机组件存在（缺失则自动下载安装），再拉起本地服务。
-   * 任何一步失败都会抛出，由调用方记录日志（不影响启动器本身启动）。
+   * 启动器启动 / 开启 KoringDevice 服务时调用（轻量，不下载、不拉起进程）：
+   * - 允许「首次按需使用」时自动准备并启动服务（见 autoStartOnDemand，体验与旧版自启一致）；
+   * - 未安装时延迟 30s 在后台预下载联机组件，首次打开联机页时不必再等下载。
    */
-  async ensureReady(): Promise<TerracottaStatus> {
+  async ensureReady(): Promise<void> {
+    this.autoStartArmed = true;
+    if (this.prefetchTimer || this.installPromise) return;
+    this.prefetchTimer = setTimeout(() => {
+      this.prefetchTimer = null;
+      if (this.installPromise || this.getBinaryInfo().installed) return;
+      log.info('[terracotta] 未检测到联机组件，后台预下载（不启动服务）');
+      this.install(false);
+    }, PREFETCH_DELAY_MS);
+    this.prefetchTimer.unref?.();
+  }
+
+  /**
+   * 渲染端首次需要联机服务时（查询状态）调用：若 ensureReady 已允许自启且服务未运行，
+   * 就在后台「缺失则安装 → 启动」一次。同步部分会立即把 phase / install 置为进行中，
+   * 所以紧接着返回给渲染端的状态已经是「正在准备 / 正在启动」。
+   */
+  autoStartOnDemand(): void {
+    if (!this.autoStartArmed) return;
+    this.autoStartArmed = false;
+    if (this.phase !== 'stopped') return;
+    this.invalidateBinaryCache();
+    void this.ensureRunning().catch((e) => {
+      log.warn(`[terracotta] 按需启动联机服务失败：${e instanceof Error ? e.message : String(e)}`);
+    });
+  }
+
+  /** 渲染端主动查询状态：重新定位一次二进制（感知外部增删文件），再返回最新状态 */
+  getFreshStatus(): TerracottaStatus {
+    this.invalidateBinaryCache();
+    return this.getStatus();
+  }
+
+  /** 确保联机组件存在（缺失则自动下载安装），再拉起本地服务；任何一步失败都会抛出 */
+  private async ensureRunning(): Promise<TerracottaStatus> {
     if (!this.getBinaryInfo().installed) {
       log.info('[terracotta] 未检测到联机组件，开始自动安装');
       this.install(false);
@@ -941,6 +984,12 @@ export class TerracottaService {
 
   private async doStop(): Promise<TerracottaStatus> {
     this.stopPolling();
+    // 停止（含关闭 KoringDevice 服务 / 退出）后不再自动拉起，也不再预下载
+    this.autoStartArmed = false;
+    if (this.prefetchTimer) {
+      clearTimeout(this.prefetchTimer);
+      this.prefetchTimer = null;
+    }
     const lifecycle = this.lifecycle;
 
     let port = this.phase === 'running' ? this.port : 0;
