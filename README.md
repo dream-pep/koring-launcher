@@ -160,7 +160,7 @@ $ pnpm dev          # 完整开发环境（renderer + main）
 $ pnpm dist:win     # 打 Windows 安装包（mac / linux 用 dist:mac / dist:linux）
 ```
 
-技术栈：Electron + React 19 + Vite + TypeScript，包管理用 pnpm。打包前会先通过 `pnpm fetch:terracotta` 预取陶瓦联机二进制，失败只警告、不阻断构建。
+技术栈：Electron + React 19 + Vite + TypeScript，包管理用 pnpm。陶瓦联机组件不随安装包分发；KoringDevice 服务启用时，会在启动检查中按需下载。
 
 ## 🤝 参与贡献
 
