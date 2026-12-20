@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { useBackgroundStore } from "@/stores/backgroundStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { useRouteStore } from "@/stores/routeStore";
@@ -14,6 +14,9 @@ const log = createRendererLogger("BackgroundLayer");
 
 /** 可直接用于 CSS 的源（默认图/相对 URL/http(s)/file:/data:） */
 const isCssSource = (v: string) => /^(data:|https?:|file:|\/|\.\/|\.\.\/)/i.test(v);
+
+/** 视差的中性位置：居中、保持与跟随鼠标时相同的放大倍数 */
+const PARALLAX_NEUTRAL = "translate(0px, 0px) scale(1.05)";
 
 /** 壁纸切换渐入时长（ms）；与 .bg-fade-in 动画时长保持一致 */
 const FADE_MS = 600;
@@ -235,38 +238,53 @@ export function BackgroundLayer() {
     };
   }, [trackedKey, active]);
 
-  const handleMouseMove = useCallback(
-    (e: MouseEvent) => {
-      if (!parallax || !bgRef.current) return;
-      const x = (e.clientX / window.innerWidth - 0.5) * 20;
-      const y = (e.clientY / window.innerHeight - 0.5) * 20;
-      bgRef.current.style.transform = `translate(${x}px, ${y}px) scale(1.05)`;
-    },
-    [parallax],
-  );
-
-  useEffect(() => {
-    const bg = bgRef.current;
-    if (!parallax) {
-      // 视差关闭：清掉 transform 与 will-change，避免常驻合成层
-      if (bg) {
-        bg.style.transform = "";
-        bg.style.willChange = "";
-      }
-      return;
-    }
-    // 视差开启：提前提升为合成层，translate 走 GPU 不触发重绘
-    if (bg) bg.style.willChange = "transform";
-    window.addEventListener("mousemove", handleMouseMove);
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      if (bg) bg.style.willChange = "";
-    };
-  }, [parallax, handleMouseMove]);
-
   // 内容模糊遮罩：透明度为 0 时遮罩本身不可见，却仍会给整层加上 blur(24px)，
   // 白白生成一张全屏离屏纹理（显存/内存都按屏幕尺寸算）。因此只有真正可见时才启用滤镜。
   const contentBlur = showContentBlur && !forceDisableContentBlur && contentBlurOpacity > 0;
+  // 背景层上是否挂了模糊滤镜（主题里的背景模糊或内容模糊，均只作用于内容页）
+  const layerFiltered = contentBlur || (blur > 0 && showContentBlur);
+  // 有模糊滤镜时不跟随鼠标：每次位移都会让整屏 blur 重新计算一遍（视频背景更是每帧都算），
+  // 而模糊后的壁纸几乎看不出视差。此时背景停在中性位置，回到首页再恢复视差。
+  const parallaxLive = parallax && !layerFiltered;
+
+  useEffect(() => {
+    const bg = bgRef.current;
+    if (!bg) return;
+    if (!parallax) {
+      // 视差关闭：清掉 transform 与 will-change，避免常驻合成层
+      bg.style.transform = "";
+      bg.style.willChange = "";
+      return;
+    }
+    if (!parallaxLive) {
+      // 有滤镜：已偏移过的背景借 transition 平滑回到中性位置（保持 scale 不变，避免缩放跳变），
+      // 并撤掉 will-change，不再为静止的背景常驻额外的合成层。
+      if (bg.style.transform) bg.style.transform = PARALLAX_NEUTRAL;
+      bg.style.willChange = "";
+      return;
+    }
+    // 视差开启：提前提升为合成层，translate 走 GPU 不触发重绘
+    bg.style.willChange = "transform";
+    // mousemove 可能远高于刷新率：只记下最新坐标，每帧最多写一次 transform
+    let frame = 0;
+    let x = 0;
+    let y = 0;
+    const apply = () => {
+      frame = 0;
+      bg.style.transform = `translate(${x}px, ${y}px) scale(1.05)`;
+    };
+    const handleMouseMove = (e: MouseEvent) => {
+      x = (e.clientX / window.innerWidth - 0.5) * 20;
+      y = (e.clientY / window.innerHeight - 0.5) * 20;
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+    window.addEventListener("mousemove", handleMouseMove, { passive: true });
+    return () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      if (frame) cancelAnimationFrame(frame);
+      bg.style.willChange = "";
+    };
+  }, [parallax, parallaxLive]);
 
   // 外层容器：定位/不透明度/模糊滤镜/视差变换；图片内容由内部双层承载
   const containerStyle = (): React.CSSProperties => {
