@@ -335,6 +335,10 @@ app.whenReady().then(() => {
   // 旧配置中 background.image 若是 BASE64 dataURL → 落盘优化并改写为文件路径
   migrateBackgroundDataUrlToPath(config);
 
+  // 1. Show splash immediately（先于设备校验/联机组件等后台任务创建，启动画面尽早出现）
+  win.splashWindow = createSplashWindow();
+  log.info('Splash 窗口已创建');
+
   // 进程启动即做一次「设备 + 版本」校验（Account API）：结果进 30s 缓存，
   // 渲染端挂载 ActivationGate 时立即拿到，黑名单/禁激活的阻断画面无需等待网络往返；
   // 同时让日志在窗口出现前就留下这次校验的记录（失败不影响启动，交由渲染端提示）
@@ -364,10 +368,6 @@ app.whenReady().then(() => {
   } else {
     log.info('[terracotta] KoringDevice 服务未启用，跳过联机组件自启');
   }
-
-  // 1. Show splash immediately
-  win.splashWindow = createSplashWindow();
-  log.info('Splash 窗口已创建');
 
   // 2. Create main window in background
   //    （config:preload 推送已内置于 createMainWindow 的 did-finish-load 监听，

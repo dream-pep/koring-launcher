@@ -1,7 +1,6 @@
 import electron from 'electron';
-import { execSync } from 'child_process';
 import * as os from 'os';
-import { getDeviceId, getOsInfo, getSmbiosUuid } from '../core/device-id';
+import { getDeviceId, getOsInfo, getSmbiosUuid, getSystemProbeInfo } from '../core/device-id';
 import { handleResult } from './ipc-result';
 
 const { ipcMain, app, shell } = electron;
@@ -14,83 +13,47 @@ interface ProcessMemorySample {
 }
 
 /**
- * 设备序列号（system:info 的 bios_id 字段，用于「关于」页展示）。
- * - Windows：BIOS 序列号（Win32_BIOS.SerialNumber）
- * - macOS：因隐私限制禁止读取硬件标识，返回 OpenUDID（应用自生成并持久化的 UUID）
+ * 「关于」页系统信息（system:info）。
+ * - Windows：复用 device-id 的单次异步 PowerShell 探测
+ *   - bios_id   ：BIOS 序列号（Win32_BIOS.SerialNumber）
+ *   - os_version：[System.Environment]::OSVersion.VersionString
+ *   - os_name   ：Win32_OperatingSystem.Caption
+ * - macOS：因隐私限制禁止读取硬件标识，bios_id 返回 OpenUDID（应用自生成并持久化的 UUID）；
+ *   系统名称/版本来自 sw_vers（复用 device-id 的探测缓存）
+ * - 其他平台：Node os 模块
  */
-function getBiosId(): string {
+async function getSystemInfoFields(): Promise<{ bios_id: string; os_version: string; os_name: string }> {
   if (process.platform === 'darwin') {
-    return getSmbiosUuid().uuid || 'Unknown';
+    const [smbios, osInfo] = await Promise.all([getSmbiosUuid(), getOsInfo()]);
+    return {
+      bios_id: smbios.uuid || 'Unknown',
+      os_version: osInfo.version || os.release(),
+      os_name: osInfo.name || 'macOS',
+    };
   }
-  if (process.platform !== 'win32') return 'N/A (non-Windows)';
-  try {
-    const output = execSync('powershell -NoProfile -Command "(Get-CimInstance Win32_BIOS).SerialNumber"', {
-      encoding: 'utf-8',
-      timeout: 5000,
-    });
-    return output.trim() || 'Unknown';
-  } catch {
-    return 'Unknown';
+  if (process.platform !== 'win32') {
+    return { bios_id: 'N/A (non-Windows)', os_version: os.release(), os_name: os.type() };
   }
-}
-
-/**
- * 操作系统版本。
- * - Windows：PowerShell 读取
- * - macOS：sw_vers（复用 device-id 的探测缓存）
- */
-function getOsVersion(): string {
-  if (process.platform === 'darwin') {
-    return getOsInfo().version || os.release();
-  }
-  if (process.platform !== 'win32') return os.release();
-  try {
-    const output = execSync('powershell -NoProfile -Command "[System.Environment]::OSVersion.VersionString"', {
-      encoding: 'utf-8',
-      timeout: 5000,
-    });
-    return output.trim() || 'Unknown';
-  } catch {
-    return 'Unknown';
-  }
-}
-
-/**
- * 操作系统名称。
- * - Windows：PowerShell 读取
- * - macOS：macOS（复用 device-id 的探测缓存，返回 sw_vers 的 productName）
- */
-function getOsName(): string {
-  if (process.platform === 'darwin') {
-    return getOsInfo().name || 'macOS';
-  }
-  if (process.platform !== 'win32') return os.type();
-  try {
-    const output = execSync('powershell -NoProfile -Command "(Get-CimInstance Win32_OperatingSystem).Caption"', {
-      encoding: 'utf-8',
-      timeout: 5000,
-    });
-    return output.trim() || 'Unknown';
-  } catch {
-    return 'Unknown';
-  }
+  const info = await getSystemProbeInfo();
+  return {
+    bios_id: info.bios || 'Unknown',
+    os_version: info.osVersionString || 'Unknown',
+    os_name: info.osName || 'Unknown',
+  };
 }
 
 export function registerSystemHandlers() {
-  handleResult('system:info', () => ({
-        app_version: app.getVersion(),
-        bios_id: getBiosId(),
-        os_version: getOsVersion(),
-        os_name: getOsName(),
-      }), String);
+  handleResult('system:info', async () => {
+    const { bios_id, os_version, os_name } = await getSystemInfoFields();
+    return { app_version: app.getVersion(), bios_id, os_version, os_name };
+  }, String);
 
   // 设备唯一标识：
   // - smbiosUuid：原始 SMBIOS UUID（Account API 设备上报/追踪用的 uuid）
   // - deviceId  ：组合指纹哈希（主板/硬盘/BIOS → 回退 MachineGuid），SMBIOS 缺失时的兜底
   // 进程内缓存，首次调用探测一次
-  handleResult('system:deviceId', () => {
-    const identity = getDeviceId();
-    const smbios = getSmbiosUuid();
+  handleResult('system:deviceId', async () => {
+    const [identity, smbios] = await Promise.all([getDeviceId(), getSmbiosUuid()]);
     return {
         ...identity,
         smbiosUuid: smbios.uuid || null,

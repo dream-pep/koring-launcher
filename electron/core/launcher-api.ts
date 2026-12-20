@@ -271,8 +271,8 @@ export async function deviceStatus(uuid: string): Promise<DeviceStatusData> {
 }
 
 /** 采集上报字段（os / 时区 / 语言 / 国家 / 版本） */
-export function collectDeviceReportPayload(uuid: string): DeviceReportPayload {
-  const osInfo = getOsInfo();
+export async function collectDeviceReportPayload(uuid: string): Promise<DeviceReportPayload> {
+  const osInfo = await getOsInfo();
   const payload: DeviceReportPayload = {
     uuid,
     os: osInfo.name || undefined,
@@ -303,8 +303,8 @@ export function collectDeviceReportPayload(uuid: string): DeviceReportPayload {
 
 /** 上报本机信息（upsert，顺带完成登记）；响应体就是最新设备状态 */
 export async function deviceReport(uuid: string): Promise<DeviceStatusData> {
-  const payload = collectDeviceReportPayload(uuid);
-  log.info(`[launcher-api] 上报设备 uuid=${uuid} source=${getSmbiosUuid().source} os=${payload.os ?? '-'}`);
+  const payload = await collectDeviceReportPayload(uuid);
+  log.info(`[launcher-api] 上报设备 uuid=${uuid} source=${(await getSmbiosUuid()).source} os=${payload.os ?? '-'}`);
   const status = await request<DeviceStatusData>('/api/v1/device/report', { method: 'POST', body: payload });
   rememberDeviceStatus(status);
   return status;
@@ -368,7 +368,7 @@ function mergeNotifications(...lists: LauncherNotification[][]): LauncherNotific
  * 保证关闭服务后通知/公告仍然可达。
  */
 export async function deviceCheck(options: DeviceCheckOptions = {}): Promise<DeviceCheckResult> {
-  const { uuid, source } = getSmbiosUuid();
+  const { uuid, source } = await getSmbiosUuid();
   if (!uuid) {
     throw new LauncherApiError(
       'device_uuid_unavailable',
@@ -461,7 +461,7 @@ function broadcastHeartbeat(status: DeviceStatusData): void {
 }
 
 async function heartbeatOnce(): Promise<void> {
-  const { uuid } = getSmbiosUuid();
+  const { uuid } = await getSmbiosUuid();
   if (!uuid) return;
   try {
     const status = await deviceReport(uuid);
@@ -599,7 +599,7 @@ export async function fetchLauncherUpdateInfo(params: {
   preferredVersion?: string | null;
 } = {}): Promise<LauncherUpdateInfo> {
   const current = params.version?.trim() || app.getVersion();
-  const { uuid } = getSmbiosUuid();
+  const { uuid } = await getSmbiosUuid();
   let bearer: string | undefined;
   try {
     bearer = readKoringAuth()?.access_token?.trim() || undefined;

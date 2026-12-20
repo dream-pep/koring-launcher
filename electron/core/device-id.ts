@@ -14,13 +14,17 @@
 //   自身生成 UUID 并持久化到 userData，不触碰硬件级隐私数据，同时保证
 //   同一台机器上的设备标识稳定（重装应用只要 userData 不被清理就不变）。
 import electron from 'electron';
-import { execFileSync } from 'child_process';
+import { execFile } from 'child_process';
 import { createHash, randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { promisify } from 'util';
+import { writeFileAtomicSync } from './fs-atomic';
 
 const { app } = electron;
+
+const execFileAsync = promisify(execFile);
 
 export type DeviceIdSource = 'board' | 'disk' | 'bios' | 'machine' | 'openudid' | 'none';
 
@@ -65,6 +69,20 @@ interface ProbeResult {
   osName: string;
   /** 操作系统版本（Win32_OperatingSystem.Version） */
   osVersion: string;
+  /** 操作系统版本全文（[Environment]::OSVersion.VersionString，「关于」页展示用） */
+  osVersionString: string;
+}
+
+const PROBE_KEYS: (keyof ProbeResult)[] = ['board', 'disk', 'bios', 'machine', 'osName', 'osVersion', 'osVersionString'];
+
+const EMPTY_PROBE: ProbeResult = {
+  board: '', disk: '', bios: '', machine: '', osName: '', osVersion: '', osVersionString: '',
+};
+
+function toProbeResult(value: Record<string, unknown>): ProbeResult {
+  const result = { ...EMPTY_PROBE };
+  for (const key of PROBE_KEYS) result[key] = String(value[key] ?? '');
+  return result;
 }
 
 /**
@@ -98,38 +116,37 @@ function getMacOpenUdid(): string {
   return uuid;
 }
 
+async function swVers(flag: string): Promise<string> {
+  try {
+    const { stdout } = await execFileAsync('sw_vers', [flag], { encoding: 'utf-8', timeout: 5000 });
+    return stdout.trim();
+  } catch {
+    return ''; // 忽略，用 Node os 模块兜底
+  }
+}
+
 /**
- * 读取候选标识 + 系统信息（Windows 一条 PowerShell 完成，逐项容错）。
+ * 读取候选标识 + 系统信息（Windows 一条 PowerShell 完成，逐项容错；全程异步，不阻塞主进程）。
  * board 即 SMBIOS UUID（Win32_ComputerSystemProduct.UUID），同时供
- * getSmbiosUuid()（Account API 设备上报用）与 getDeviceId()（哈希指纹）使用。
+ * getSmbiosUuid()（Account API 设备上报用）与 getDeviceId()（哈希指纹）使用；
+ * bios / osName / osVersionString 同时供 system:info（「关于」页）使用。
  *
  * macOS：因隐私限制禁止读取硬件标识，board 字段填入 OpenUDID（应用自生成
  * 并持久化的 UUID），作为设备追踪标识使用。
  *
- * 注意：必须用 execFileSync 直接传参。execSync 走 cmd.exe，脚本里的 `|`（管道）
+ * 注意：必须用 execFile 直接传参。exec 走 cmd.exe，脚本里的 `|`（管道）
  * 会被 cmd 当成自己的管道符解析，导致 Get-CimInstance 从未真正执行
  * （历史 bug：getDeviceId() 一直返回 source='none'）。
  */
-function probeSources(): ProbeResult {
-  const empty: ProbeResult = { board: '', disk: '', bios: '', machine: '', osName: '', osVersion: '' };
-
+async function probeSources(): Promise<ProbeResult> {
   if (process.platform === 'darwin') {
     // macOS：OpenUDID 代替硬件级标识；os 信息用 sw_vers 获取
     const board = getMacOpenUdid();
-    let osName = 'macOS';
-    let osVersion = os.release();
-    try {
-      const name = execFileSync('sw_vers', ['-productName'], { encoding: 'utf-8', timeout: 5000 }).trim();
-      if (name) osName = name;
-      const ver = execFileSync('sw_vers', ['-productVersion'], { encoding: 'utf-8', timeout: 5000 }).trim();
-      if (ver) osVersion = ver;
-    } catch {
-      // 忽略，用 Node os 模块兜底
-    }
-    return { ...empty, board, osName, osVersion };
+    const [name, ver] = await Promise.all([swVers('-productName'), swVers('-productVersion')]);
+    return { ...EMPTY_PROBE, board, osName: name || 'macOS', osVersion: ver || os.release() };
   }
 
-  if (process.platform !== 'win32') return empty;
+  if (process.platform !== 'win32') return { ...EMPTY_PROBE };
   const ps = [
     // Windows PowerShell 5.1 默认按控制台代码页（简中为 GBK）写 stdout，
     // Node 按 UTF-8 解码会把中文系统名变成乱码 → 强制 UTF-8 输出
@@ -140,34 +157,93 @@ function probeSources(): ProbeResult {
     '$i=(Get-CimInstance Win32_BIOS).SerialNumber;',
     "$g=(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography').MachineGuid;",
     '$o=Get-CimInstance Win32_OperatingSystem;',
-    '[pscustomobject]@{board=[string]$b;disk=[string]$d;bios=[string]$i;machine=[string]$g;osName=[string]$o.Caption;osVersion=[string]$o.Version}|ConvertTo-Json -Compress',
+    '$v=[System.Environment]::OSVersion.VersionString;',
+    '[pscustomobject]@{board=[string]$b;disk=[string]$d;bios=[string]$i;machine=[string]$g;osName=[string]$o.Caption;osVersion=[string]$o.Version;osVersionString=[string]$v}|ConvertTo-Json -Compress',
   ].join(' ');
   try {
-    const output = execFileSync('powershell', ['-NoProfile', '-Command', ps], {
+    const { stdout } = await execFileAsync('powershell', ['-NoProfile', '-Command', ps], {
       encoding: 'utf-8',
       timeout: 8000,
       windowsHide: true,
     });
-    const parsed = JSON.parse(output.trim() || '{}');
-    return {
-      board: String(parsed.board ?? ''),
-      disk: String(parsed.disk ?? ''),
-      bios: String(parsed.bios ?? ''),
-      machine: String(parsed.machine ?? ''),
-      osName: String(parsed.osName ?? ''),
-      osVersion: String(parsed.osVersion ?? ''),
-    };
+    return toProbeResult(JSON.parse(stdout.trim() || '{}') as Record<string, unknown>);
   } catch {
-    return empty;
+    return { ...EMPTY_PROBE };
   }
 }
 
-let probed: ProbeResult | null = null;
+// ==================== 探测缓存（跨启动持久化） ====================
+//
+// Windows 上一次 PowerShell + 5 次 WMI 查询需要 1~3 秒（最长 8 秒）。为了不拖慢启动：
+// - 上次成功探测的结果落盘到 <userData>/koring-device-probe.json；
+// - 之后启动直接用缓存值作为「本次会话」的设备标识（立即可用），同时后台重新探测；
+// - 后台探测结果与缓存不同 → 只更新缓存（下次启动生效），本次会话内的 uuid 保持不变，
+//   避免设备上报/心跳中途换 uuid。
 
-/** 进程内缓存的原始探测结果（只探测一次） */
-function probe(): ProbeResult {
-  if (!probed) probed = probeSources();
-  return probed;
+const PROBE_CACHE_FILE = 'koring-device-probe.json';
+const PROBE_CACHE_VERSION = 1;
+
+function probeCachePath(): string {
+  return path.join(app.getPath('userData'), PROBE_CACHE_FILE);
+}
+
+function hasProbeData(r: ProbeResult): boolean {
+  return PROBE_KEYS.some((key) => r[key].trim() !== '');
+}
+
+/** 上次落盘的缓存原文（用于比较，内容相同就不重复写盘） */
+let probeCacheText = '';
+
+function readProbeCache(): ProbeResult | null {
+  try {
+    const file = probeCachePath();
+    if (!fs.existsSync(file)) return null;
+    const text = fs.readFileSync(file, 'utf-8');
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    if (parsed?.v !== PROBE_CACHE_VERSION || parsed.platform !== process.platform) return null;
+    probeCacheText = text;
+    const result = toProbeResult(parsed);
+    // 只有拿到过主标识（SMBIOS UUID / OpenUDID）的缓存才可直接使用，否则照常现场探测
+    return result.board.trim() ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeProbeCache(r: ProbeResult): void {
+  const text = JSON.stringify({ v: PROBE_CACHE_VERSION, platform: process.platform, ...r });
+  if (text === probeCacheText) return;
+  try {
+    writeFileAtomicSync(probeCachePath(), text);
+    probeCacheText = text;
+  } catch {
+    // 写缓存失败不影响本次使用，下次启动会重新探测
+  }
+}
+
+/** 本次会话使用的探测结果（有缓存时即缓存值；会话内不变） */
+let sessionProbe: Promise<ProbeResult> | null = null;
+/** 本次启动的现场探测（有缓存时在后台进行） */
+let freshProbe: Promise<ProbeResult> | null = null;
+/** 现场探测成功后的结果（同步可读） */
+let freshResult: ProbeResult | null = null;
+
+/** 启动探测（只做一次）：有缓存立即用缓存，同时后台现场探测并刷新缓存 */
+function startProbe(): { session: Promise<ProbeResult>; fresh: Promise<ProbeResult> } {
+  if (!sessionProbe || !freshProbe) {
+    const fresh = probeSources().then((r) => {
+      if (hasProbeData(r)) {
+        freshResult = r;
+        // Linux 无可探测信息，不落盘
+        if (process.platform === 'win32' || process.platform === 'darwin') writeProbeCache(r);
+      }
+      return r;
+    });
+    const cached = process.platform === 'win32' || process.platform === 'darwin' ? readProbeCache() : null;
+    freshProbe = fresh;
+    sessionProbe = cached ? Promise.resolve(cached) : fresh;
+  }
+  return { session: sessionProbe, fresh: freshProbe };
 }
 
 /** 32 位十六进制 → UUID 样式（8-4-4-4-12，小写） */
@@ -181,14 +257,9 @@ function compute(seed: string): string {
   return toUuidLike(hex.slice(0, 32));
 }
 
-let cached: DeviceIdentity | null = null;
+let identityPromise: Promise<DeviceIdentity> | null = null;
 
-/** 获取设备唯一标识（进程内缓存，只探测一次） */
-export function getDeviceId(): DeviceIdentity {
-  if (cached) return cached;
-
-  const { board, disk, bios, machine } = probe();
-
+function computeIdentity({ board, disk, bios, machine }: ProbeResult): DeviceIdentity {
   let seed: string | undefined;
   let source: DeviceIdSource = 'none';
   // macOS：board 字段是 OpenUDID（应用自生成并持久化），不作为硬件级主板 UUID
@@ -209,11 +280,13 @@ export function getDeviceId(): DeviceIdentity {
     source = 'machine';
   }
 
-  cached = seed
-    ? { deviceId: compute(seed), source }
-    : { deviceId: null, source: 'none' };
+  return seed ? { deviceId: compute(seed), source } : { deviceId: null, source: 'none' };
+}
 
-  return cached;
+/** 获取设备唯一标识（进程内缓存，会话内不变） */
+export function getDeviceId(): Promise<DeviceIdentity> {
+  if (!identityPromise) identityPromise = startProbe().session.then(computeIdentity);
+  return identityPromise;
 }
 
 export type SmbiosUuidSource = 'smbios' | 'fingerprint' | 'openudid' | 'none';
@@ -235,20 +308,19 @@ export interface SmbiosUuidResult {
  *
  * 兜底：UUID 不可用时回退哈希指纹（保证上报流程仍可完成）。
  */
-export function getSmbiosUuid(): SmbiosUuidResult {
-  const raw = probe().board.trim();
+export async function getSmbiosUuid(): Promise<SmbiosUuidResult> {
+  const raw = (await startProbe().session).board.trim();
   if (raw) {
     const source: SmbiosUuidSource = process.platform === 'darwin' ? 'openudid' : 'smbios';
     return { uuid: raw.slice(0, 128), source };
   }
-  const fallback = getDeviceId().deviceId;
+  const fallback = (await getDeviceId()).deviceId;
   if (fallback) {
     return { uuid: fallback.slice(0, 128), source: 'fingerprint' };
   }
   return { uuid: '', source: 'none' };
 }
 
-/** 操作系统名称与版本（设备上报用；非 Windows 平台回退 Node os 模块） */
 /** 上报给 Account 的设备类型（固定枚举）。未知平台回落 none。 */
 export function getDeviceType(): 'windows' | 'macos' | 'linux' | 'none' {
   if (process.platform === 'win32') return 'windows';
@@ -257,8 +329,13 @@ export function getDeviceType(): 'windows' | 'macos' | 'linux' | 'none' {
   return 'none';
 }
 
-export function getOsInfo(): { name: string; version: string } {
-  const { osName, osVersion } = probe();
+/**
+ * 操作系统名称与版本（设备上报用；非 Windows/macOS 平台回退 Node os 模块）。
+ * 系统信息不参与设备标识：后台现场探测完成后即用最新值（系统升级后不必等下次启动）。
+ */
+export async function getOsInfo(): Promise<{ name: string; version: string }> {
+  const session = await startProbe().session;
+  const { osName, osVersion } = freshResult ?? session;
   if (osName || osVersion) {
     return { name: osName.slice(0, 64), version: osVersion.slice(0, 64) };
   }
@@ -273,8 +350,22 @@ export function getOsInfo(): { name: string; version: string } {
   return { name: type.slice(0, 64), version: os.release().slice(0, 64) };
 }
 
+/**
+ * 「关于」页展示用的系统信息（BIOS 序列号 / 系统名 / 版本全文）。
+ * 等待本次启动的现场探测（与旧版每次打开都现场查询一致，不展示上次启动的缓存值）；
+ * 现场探测失败时退回会话值。
+ */
+export async function getSystemProbeInfo(): Promise<{ bios: string; osName: string; osVersionString: string }> {
+  const { session, fresh } = startProbe();
+  const live = await fresh;
+  const r = hasProbeData(live) ? live : await session;
+  return { bios: r.bios.trim(), osName: r.osName.trim(), osVersionString: r.osVersionString.trim() };
+}
+
 /** 调试用：清空缓存（下次调用重新探测） */
 export function resetDeviceIdCache(): void {
-  cached = null;
-  probed = null;
+  identityPromise = null;
+  sessionProbe = null;
+  freshProbe = null;
+  freshResult = null;
 }
