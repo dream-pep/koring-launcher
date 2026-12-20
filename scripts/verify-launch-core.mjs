@@ -273,10 +273,10 @@ const custom = downloadOptions.resolveDownloadSource({
 check('自定义源透传', custom.mavenHost === 'https://m.example.com/' && custom.versionManifest === 'https://v.example.com/manifest.json');
 check('未知来源回退 BMCLAPI', downloadOptions.resolveDownloadSource({ source: 'nope' }).kind === 'bmclapi');
 
-const installOptions = downloadOptions.buildInstallOptions({ source: 'bmclapi', threads: 999 });
-check('并发被夹到上限', installOptions.librariesDownloadConcurrency === 64, String(installOptions.librariesDownloadConcurrency));
-check('并发同时作用于 assets', installOptions.assetsDownloadConcurrency === 64);
-check('非法并发回退默认', downloadOptions.sanitizeThreads(0) === 8 && downloadOptions.sanitizeThreads('abc') === 8);
+const installOptions = downloadOptions.buildInstallOptions({ source: 'bmclapi', maxConcurrentDownloads: 999 });
+check('并发被夹到上限', installOptions.librariesDownloadConcurrency === 10, String(installOptions.librariesDownloadConcurrency));
+check('并发同时作用于 assets', installOptions.assetsDownloadConcurrency === 10);
+check('非法并发回退默认', downloadOptions.sanitizeThreads(0) === 10 && downloadOptions.sanitizeThreads('abc') === 10);
 check('官方源不注入 mirror fetch', downloadOptions.buildInstallOptions({ source: 'official' }).fetch === undefined);
 check('BMCLAPI 源注入 mirror fetch', typeof downloadOptions.buildInstallOptions({ source: 'bmclapi' }).fetch === 'function');
 check(

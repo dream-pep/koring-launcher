@@ -19,7 +19,8 @@ import {
 } from "@/api/instance";
 import { CACHE_TTL, peek } from "@/lib/data-cache";
 import { isAprilFoolId } from "@/lib/version-type";
-import { InstallDialog } from "./InstallDialog";
+import { CreateInstanceDialog } from "../instance/CreateInstanceDialog";
+import { SettingNotice } from "@/components/setting";
 import clsx from "clsx";
 
 // 版本类型分组标签
@@ -147,6 +148,9 @@ export function GameVersionView({
 
   return (
     <div className="min-h-full setting-page-enter">
+      <div className="mb-4">
+        <SettingNotice variant="refactor" />
+      </div>
       <div role="note" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
         该页面UI用于测试功能是否有效，不是最终设计
       </div>
@@ -258,8 +262,9 @@ export function GameVersionView({
       )}
 
       {/* 安装弹窗 */}
-      <InstallDialog
-        versionId={installVersion}
+      <CreateInstanceDialog
+        open={Boolean(installVersion)}
+        initialVersion={installVersion}
         onClose={() => setInstallVersion(null)}
       />
     </div>

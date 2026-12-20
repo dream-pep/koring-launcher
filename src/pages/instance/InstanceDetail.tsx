@@ -24,6 +24,7 @@ import {
 import clsx from "clsx";
 import { toast } from "@/lib/toast";
 import { FadeText } from "@/components/ui/fade-text";
+import { useConfigStore } from "@/stores/configStore";
 import { directionFromIndex, runViewTransition } from "@/lib/view-transition";
 import {
   diagnoseInstance,
@@ -52,9 +53,6 @@ const TABS: { key: TabKey; label: string; icon: typeof HardDrive }[] = [
   { key: "resourcepacks", label: "资源包", icon: Code2 },
   { key: "logs", label: "日志", icon: ScrollText },
 ];
-
-/** 页签空间顺序：切换方向跟随页签在顶部的左右排列 */
-const TAB_ORDER = TABS.map((item) => item.key);
 
 interface InstanceDetailProps {
   instance: InstanceInfo;
@@ -364,6 +362,19 @@ export function InstanceDetail({
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const [savingName, setSavingName] = useState(false);
+  const showSavesTab = useConfigStore((s) => s.config.ui.showInstanceSavesTab !== false);
+  const showScreenshotsTab = useConfigStore(
+    (s) => s.config.ui.showInstanceScreenshotsTab !== false,
+  );
+  const tabs = useMemo(
+    () =>
+      TABS.filter((item) => {
+        if (item.key === "saves") return showSavesTab;
+        if (item.key === "screenshots") return showScreenshotsTab;
+        return true;
+      }),
+    [showSavesTab, showScreenshotsTab],
+  );
 
   const config = instance.config;
   const displayName = config.description || instance.name;
@@ -371,7 +382,8 @@ export function InstanceDetail({
   // 页签切换：方向跟随页签左右顺序，旧内容先渐出、新内容再渐入（View Transition）
   const switchTab = (next: TabKey) => {
     if (next === tab) return;
-    const direction = directionFromIndex(TAB_ORDER.indexOf(tab), TAB_ORDER.indexOf(next));
+    const order = tabs.map((item) => item.key);
+    const direction = directionFromIndex(order.indexOf(tab), order.indexOf(next));
     runViewTransition(
       direction,
       () => {
@@ -561,7 +573,7 @@ export function InstanceDetail({
 
       {/* 页签 */}
       <div className="flex items-center gap-1 border-b border-border/30 px-4 dark:border-white/[0.05]">
-        {TABS.map((item) => {
+        {tabs.map((item) => {
           const Icon = item.icon;
           return (
             <button

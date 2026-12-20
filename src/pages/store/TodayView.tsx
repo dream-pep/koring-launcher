@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { FadeText } from "@/components/ui/fade-text";
 import { usePageShellNav } from "@/components/page-shell";
+import type { ModProjectType } from "@/api/mods";
 
 const SEARCH_PROMPTS = [
   "天公作美，搜点什么...",
@@ -18,7 +19,11 @@ function randomPrompt(except?: string): string {
   return options[Math.floor(Math.random() * options.length)];
 }
 
-export function TodayView() {
+export function TodayView({
+  onSearch,
+}: {
+  onSearch?: (query: string, target: "vanilla" | ModProjectType) => void;
+}) {
   const [keyword, setKeyword] = useState("");
   const [prompt, setPrompt] = useState(() => randomPrompt());
   const { activeKey } = usePageShellNav();
@@ -51,6 +56,8 @@ export function TodayView() {
         className="w-full max-w-[560px]"
         onSubmit={(event) => {
           event.preventDefault();
+          const value = keyword.trim();
+          if (value) onSearch?.(value, "mod");
         }}
       >
         <div

@@ -44,6 +44,18 @@ function applyGameExit(config: AppConfig, win: WinRef): void {
       main.focus();
     }
   }
+
+  if (
+    config.advanced?.refocusOnGameClose &&
+    mode !== 'close' &&
+    mode !== 'hide-exit' &&
+    win.mainWindow &&
+    !win.mainWindow.isDestroyed()
+  ) {
+    if (win.mainWindow.isMinimized()) win.mainWindow.restore();
+    win.mainWindow.show();
+    win.mainWindow.focus();
+  }
 }
 
 export function registerLaunchHandlers(win: WinRef) {

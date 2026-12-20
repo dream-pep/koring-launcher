@@ -18,6 +18,7 @@ import {
   SettingBadge,
   PageHeader,
   SectionTitle,
+  SettingNotice,
 } from "@/components/setting";
 
 const gcOptions = [
@@ -117,6 +118,7 @@ export function JavaMemSetting() {
       <PageHeader title="Java 虚拟机与内存" desc="配置 Java 运行环境、内存分配与 JVM 参数" />
 
       <div className="space-y-6">
+        <SettingNotice variant="refactor" />
         {/* Java 环境 */}
         <div>
           <SectionTitle>Java 环境</SectionTitle>
@@ -392,6 +394,23 @@ export function JavaMemSetting() {
                   onChange={(v) => setJava({ useJavaExe: v })}
                 />
               </div>
+            </SettingCard>
+          </div>
+        </div>
+
+        {/* 游戏环境变量 */}
+        <div>
+          <SectionTitle>游戏环境变量</SectionTitle>
+          <div className="space-y-3">
+            <SettingCard>
+              <SettingTextArea
+                label="自定义环境变量"
+                desc="在启动游戏时注入，每行一个 KEY=VALUE；适用于依赖特定环境变量的工具或模组"
+                value={java.envVars ?? ""}
+                onChange={(v) => setJava({ envVars: v })}
+                rows={3}
+                placeholder="例如 JAVA_TOOL_OPTIONS=-Dfile.encoding=UTF-8"
+              />
             </SettingCard>
           </div>
         </div>

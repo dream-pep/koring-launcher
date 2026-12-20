@@ -9,6 +9,7 @@ import {
   SettingSwitch,
   PageHeader,
   SectionTitle,
+  SettingNotice,
 } from "@/components/setting";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +38,7 @@ export function UiSetting() {
       <PageHeader title="主界面" desc="自定义启动器主界面的元素显示与交互方式" />
 
       <div className="space-y-6">
+        <SettingNotice variant="refactor" />
         <div>
           <SectionTitle>界面元素</SectionTitle>
           <div className="space-y-3">
@@ -84,6 +86,56 @@ export function UiSetting() {
                 </SettingRow>
               </SettingCard>
             )}
+          </div>
+        </div>
+
+        <div>
+          <SectionTitle>实例显示</SectionTitle>
+          <div className="space-y-3">
+            <SettingCard>
+              <SettingSwitch
+                label="紧凑实例列表"
+                desc="用更紧凑的列表显示实例，同一屏可以看到更多内容"
+                checked={ui?.compactInstanceCards ?? false}
+                onChange={(v) => setUi({ compactInstanceCards: v })}
+              />
+            </SettingCard>
+
+            <SettingCard>
+              <SettingSwitch
+                label="显示游玩时长"
+                desc="在实例卡片上显示累计游玩时长"
+                checked={ui?.showPlayTime ?? true}
+                onChange={(v) => setUi({ showPlayTime: v })}
+              />
+            </SettingCard>
+
+            <SettingCard>
+              <SettingSwitch
+                label="显示存档页签"
+                desc="在实例详情中显示「存档」页签，用来管理该实例的存档"
+                checked={ui?.showInstanceSavesTab ?? true}
+                onChange={(v) => setUi({ showInstanceSavesTab: v })}
+              />
+            </SettingCard>
+
+            <SettingCard>
+              <SettingSwitch
+                label="显示截图页签"
+                desc="在实例详情中显示「截图」页签，用来查看游戏截图"
+                checked={ui?.showInstanceScreenshotsTab ?? true}
+                onChange={(v) => setUi({ showInstanceScreenshotsTab: v })}
+              />
+            </SettingCard>
+
+            <SettingCard>
+              <SettingSwitch
+                label="跳过非必要确认"
+                desc="跳过低风险操作的确认提示；删除等不可撤销操作仍会确认"
+                checked={ui?.skipNonEssentialWarnings ?? false}
+                onChange={(v) => setUi({ skipNonEssentialWarnings: v })}
+              />
+            </SettingCard>
           </div>
         </div>
 

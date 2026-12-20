@@ -7,6 +7,7 @@ import {
   SettingNumberField,
   SettingInput,
   SettingBadge,
+  SettingNotice,
 } from "@/components/setting";
 
 /**
@@ -14,7 +15,7 @@ import {
  *
  * 与主进程 electron/core/download-options.ts 保持一致：
  * - source：official（官方源）/ bmclapi（BMCLAPI 镜像）/ custom（自定义镜像）
- * - threads：并发下载线程数（1–64），同时作用于 libraries 与 assets
+ * - maxConcurrentDownloads：同时下载的文件数量（1–10）
  * - 不再提供「限速」选项：@xmcl/file-transfer 没有带宽限制能力，保留会变成假设置
  */
 
@@ -68,6 +69,7 @@ export function DownloadSetting() {
       <PageHeader title="下载" desc="配置游戏资源下载源与并发数" />
 
       <div className="space-y-6">
+        <SettingNotice variant="refactor" />
         <div>
           <SectionTitle>下载源</SectionTitle>
           <div className="space-y-3">
@@ -124,13 +126,13 @@ export function DownloadSetting() {
           <div className="space-y-3">
             <SettingCard>
               <SettingNumberField
-                label="并发下载线程数"
-                desc="同时下载的文件数量，范围 1–64；过高在部分网络下反而更容易失败"
-                value={dl.threads}
+                label="同时下载数"
+                desc="最多同时下载多少个文件。网络不稳定时调低一些，下载更容易成功"
+                value={dl.maxConcurrentDownloads}
                 min={1}
-                max={64}
-                suffix="线程"
-                onChange={(v) => setDownload({ threads: v })}
+                max={10}
+                suffix="个"
+                onChange={(v) => setDownload({ maxConcurrentDownloads: v })}
               />
             </SettingCard>
           </div>

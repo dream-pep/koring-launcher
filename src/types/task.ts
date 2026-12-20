@@ -12,7 +12,14 @@
 export type TaskType = "install" | "download" | "update" | "launch" | "auth" | "sync" | "custom";
 
 // 前端任务状态：包含 @xmcl/task 的 Paused 状态
-export type TaskStatus = "pending" | "running" | "paused" | "completed" | "failed" | "cancelled";
+export type TaskStatus =
+  | "pending"
+  | "running"
+  | "paused"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
 
 // @xmcl/task 的 TaskState 枚举映射（Idle/Running/Cancelled/Paused/Succeed/Failed）
 export type XmclTaskState = "idle" | "running" | "cancelled" | "paused" | "succeed" | "failed";

@@ -4,7 +4,7 @@ import type { Options } from '@xmcl/installer';
  * 统一下载源与下载选项（纯逻辑，不 import electron）。
  *
  * 背景：仓库里 @xmcl/installer 的调用点（instance.ts / task.ts）此前一律硬编码 BMCLAPI，
- * 而设置页里的 `download.fileSource` / `download.threads` 没有任何消费者——属于「假设置」。
+ * 而设置页里的下载设置此前没有消费者——属于「假设置」。
  * 这里把「下载源 + 并发」收敛成唯一入口，主进程所有安装 / 依赖补齐都必须经过它。
  */
 
@@ -16,7 +16,8 @@ export interface DownloadSettings {
   customVersionManifest?: string;
   customMavenHost?: string;
   customAssetsHost?: string;
-  threads?: number;
+  maxConcurrentDownloads?: number;
+  maxConcurrentWrites?: number;
 }
 
 // ==================== BMCLAPI 镜像源 ====================
@@ -123,16 +124,16 @@ export function createMirrorFetch(source: ResolvedDownloadSource): typeof fetch 
   return (input: RequestInfo | URL, init?: RequestInit) => fetch(rewriteToMirror(String(input)), init);
 }
 
-export function sanitizeThreads(value: unknown, fallback = 8): number {
+export function sanitizeThreads(value: unknown, fallback = 10): number {
   const parsed = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
-  return Math.min(64, Math.max(1, Math.floor(parsed)));
+  return Math.min(10, Math.max(1, Math.floor(parsed)));
 }
 
 /** @xmcl/installer 的完整下载选项：所有安装 / 依赖补齐统一走这里 */
 export function buildInstallOptions(settings?: DownloadSettings): Options {
   const source = resolveDownloadSource(settings);
-  const concurrency = sanitizeThreads(settings?.threads);
+  const concurrency = sanitizeThreads(settings?.maxConcurrentDownloads);
   const options: Options = {
     librariesDownloadConcurrency: concurrency,
     assetsDownloadConcurrency: concurrency,

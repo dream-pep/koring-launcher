@@ -1,5 +1,6 @@
 import electron from 'electron';
-import { searchMods, getModDetail, getModVersions, installMod, getCategories, getGameVersions } from '../core/modrinth';
+import { searchMods, getModDetail, getModVersions, getCategories, getGameVersions } from '../core/modrinth';
+import { installContent } from '../core/content-install';
 import { resolveInstanceDataDir } from '../core/instance';
 
 const { ipcMain } = electron;
@@ -94,13 +95,15 @@ export function registerModsHandlers() {
     versionId?: string;
     gamePath: string;
     source: string;
+    projectType?: 'mod' | 'resourcepack' | 'shader';
   }) => {
     try {
-      const data = await installMod(
+      const data = await installContent(
         payload.projectId,
         payload.versionId,
         // 全局版本隔离下 mods 目录不在实例目录里
         resolveInstanceDataDir(payload.gamePath),
+        payload.projectType ?? 'mod',
         payload.source as 'modrinth' | 'curseforge'
       );
       return { success: true, data, error: null };

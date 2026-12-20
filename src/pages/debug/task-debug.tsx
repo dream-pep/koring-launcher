@@ -73,6 +73,7 @@ const statusIcons = {
   completed: Check,
   failed: AlertCircle,
   cancelled: Ban,
+  interrupted: AlertCircle,
 };
 
 export function TaskDebug() {

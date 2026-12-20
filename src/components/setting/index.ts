@@ -1,5 +1,6 @@
 export { SettingCard } from "./SettingCard";
 export { SettingRow } from "./SettingRow";
+export { SettingNotice } from "./SettingNotice";
 export { PageHeader, SectionTitle } from "./SectionTitle";
 export { Surface, SurfaceHeader, SurfaceContent } from "./Surface";
 export { SettingBadge, type SettingBadgeVariant } from "./SettingBadge";

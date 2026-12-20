@@ -8,7 +8,11 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { VersionCard } from "@/components/VersionCard";
-import { Surface, PageHeader, SectionTitle } from "@/components/setting";
+import {
+  Surface,
+  PageHeader,
+  SectionTitle,
+} from "@/components/setting";
 
 interface ShortcutItem {
   icon: React.ReactNode;

@@ -2,30 +2,30 @@ import {
   Bell,
   Megaphone,
   RefreshCw,
+  Sparkles,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
 import clsx from "clsx";
 import { useNotificationStore } from "@/stores/notificationStore";
 import { useTaskPanelStore } from "@/stores/taskPanelStore";
+import { useUpdateStore } from "@/stores/updateStore";
 import type { NotificationCategory } from "@/api/launcher-api";
 
 /**
  * 标题栏的通知中心入口：打开右侧的通知中心弹出栏（TaskPanel）。
  *
- * 收到对应类别的通知后（直到该通知被删除前），图标变成带类别的实心圆状态：
+ * 收到对应类别的未读通知时，图标变成带类别的实心圆状态：
  *   update  → 蓝色圆 + 循环刷新图标
  *   news    → 红色圆 + 铃铛
  *   account → 紫色圆 + 账户图标
+ *   touse   → 青色圆 + 星光图标
  *   ad      → 橙色圆 + 喇叭
- *   touse（使用通知）没有特殊图标状态，只走普通铃铛。
- * 优先级：update > news > account > ad；没有这些通知时恢复普通铃铛。
- * （未读数量角标仍只统计未读；类别状态与已读无关，收到过就一直保留到删除。）
+ * 优先级：update > news > account > touse > ad；没有未读通知时恢复普通铃铛。
+ * 更新正在下载或已下载时，update 图标会常驻，直到更新结束。
  */
-type SpecialCategory = Exclude<NotificationCategory, "touse">;
-
 const SPECIAL_STATES: Record<
-  SpecialCategory,
+  NotificationCategory,
   { className: string; badgeClassName: string; icon: LucideIcon; label: string }
 > = {
   update: {
@@ -46,6 +46,12 @@ const SPECIAL_STATES: Record<
     icon: UserRound,
     label: "有账户通知",
   },  
+  touse: {
+    className: "bg-teal-500 text-white",
+    badgeClassName: "bg-white text-teal-600",
+    icon: Sparkles,
+    label: "有使用通知",
+  },
   ad: {
     className: "bg-amber-500 text-white",
     badgeClassName: "bg-white text-amber-600",
@@ -54,10 +60,11 @@ const SPECIAL_STATES: Record<
   },
 };
 
-const CATEGORY_PRIORITY: SpecialCategory[] = [
+const CATEGORY_PRIORITY: NotificationCategory[] = [
   "update",
   "news",
   "account",
+  "touse",
   "ad",
 ];
 
@@ -65,13 +72,18 @@ export function NotificationButton() {
   const items = useNotificationStore((s) => s.items);
   const open = useTaskPanelStore((s) => s.open);
   const togglePanel = useTaskPanelStore((s) => s.togglePanel);
+  const updateDownloading = useUpdateStore((s) => s.downloading);
+  const updateInstalled = useUpdateStore((s) => s.installed);
 
   const activeItems = items.filter((item) => !item.deleted);
   const unreadItems = activeItems.filter((item) => !item.read);
   const unreadCount = unreadItems.length;
-  const activeCategory = CATEGORY_PRIORITY.find((category) =>
-    activeItems.some((item) => item.category === category)
-  );
+  const updatePersistent = updateDownloading || updateInstalled;
+  const activeCategory = updatePersistent
+    ? "update"
+    : CATEGORY_PRIORITY.find((category) =>
+        unreadItems.some((item) => item.category === category)
+      );
   const special = activeCategory ? SPECIAL_STATES[activeCategory] : null;
   const Icon = special?.icon ?? Bell;
 

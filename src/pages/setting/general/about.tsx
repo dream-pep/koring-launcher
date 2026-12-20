@@ -1,24 +1,13 @@
 import { useState, useEffect } from "react";
 import { BUILD_MODE } from "@/lib/mode";
 import { BUILD_COMMIT, BUILD_ID } from "@/lib/buildInfo";
-import { ExternalLink, GitFork, RotateCcw, ChevronDown } from "lucide-react";
-import { Link, Select, ListBox, ListBoxItem } from "@heroui/react";
+import { ExternalLink, GitFork, RotateCcw } from "lucide-react";
+import { Link } from "@heroui/react";
 import { useConfigStore } from "@/stores/configStore";
 import { useDevStore } from "@/stores/devStore";
 import { SettingCard, SettingRow, SettingSwitch, PageHeader, SectionTitle } from "@/components/setting";
 import { ServiceStatusBadge } from "@/components/system/ServiceStatusBadge";
 import { Button } from "@/components/ui/button";
-import {
-  getUpdateChannels,
-  getUpdateSourcePreference,
-  getUpdateState,
-  onUpdateStatus,
-  setUpdateChannel,
-  setUpdateSourcePreference,
-  type UpdateChannelDef,
-  type UpdateSourcePreference,
-} from "@/api/update";
-import { toast } from "@/lib/toast";
 import { getDeviceId, type DeviceIdentity } from "@/api/system";
 import {
   AlertDialog,
@@ -41,12 +30,6 @@ const modeLabels: Record<string, string> = {
 const GITHUB_URL = "https://github.com/lingke-net/koring-launcher";
 const OFFICIAL_URL = "https://koring.space";
 
-/** 兜底通道列表：主进程 update:getChannels 不可用时使用，保证下拉框始终有选项 */
-const FALLBACK_CHANNELS: UpdateChannelDef[] = [
-  { key: "woker", label: "慢走模式", desc: "仅获取正式版更新（稳定）", allowPrerelease: false },
-  { key: "runner", label: "跑步模式", desc: "可获取预览版（测试版）更新", allowPrerelease: true },
-];
-
 interface AboutSettingProps {
   /** 当前子页是否处于活动状态：只有活动的版本卡参与共享元素过渡，避免 keep-alive 下重名 */
   sharedTransition?: boolean;
@@ -59,7 +42,6 @@ export function AboutSetting(_props: AboutSettingProps) {
 
   const adv = useConfigStore((s) => s.config.advanced);
   const setAdvanced = useConfigStore((s) => s.setAdvanced);
-
   // 开发者工具的临时覆盖（不写配置，重启恢复）：与 VersionCard 共用同一份预览版本名称
   const previewVersionLabel = useDevStore((s) => s.previewVersionLabel);
 
@@ -89,56 +71,6 @@ export function AboutSetting(_props: AboutSettingProps) {
         : device?.deviceId
           ? "设备追踪ID · 设备指纹（未取到 SMBIOS UUID）"
           : "设备追踪ID · SMBIOS UUID";
-
-  // 更新通道（下拉框，选项来自主进程通道注册表）
-  const [channels, setChannels] = useState<UpdateChannelDef[]>([]);
-  const [activeChannel, setActiveChannel] = useState("woker");
-  // 更新来源偏好：account（默认，Account 优先、失败回落 GitHub）/ github
-  const [sourcePreference, setSourcePreference] = useState<UpdateSourcePreference>("account");
-
-  useEffect(() => {
-    getUpdateChannels()
-      .then((list) => setChannels(list.length ? list : FALLBACK_CHANNELS))
-      .catch((e) => {
-        console.error("[update] 获取更新通道失败，使用内置列表:", e);
-        setChannels(FALLBACK_CHANNELS);
-      });
-    const unsub = onUpdateStatus((s) => {
-      if (s.channel) setActiveChannel(s.channel);
-    });
-    getUpdateState()
-      .then((s) => {
-        if (s.channel) setActiveChannel(s.channel);
-      })
-      .catch(() => {});
-    getUpdateSourcePreference()
-      .then((preference) => setSourcePreference(preference === "github" ? "github" : "account"))
-      .catch(() => {});
-    return unsub;
-  }, []);
-
-  const handleSourceToggle = async (preferAccount: boolean) => {
-    const next: UpdateSourcePreference = preferAccount ? "account" : "github";
-    if (next === sourcePreference) return;
-    try {
-      await setUpdateSourcePreference(next);
-      setSourcePreference(next);
-      toast.success("更新来源已切换，下次检查更新生效");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const handleChannelChange = async (key: unknown) => {
-    if (typeof key !== "string" || !key || key === activeChannel) return;
-    try {
-      await setUpdateChannel(key);
-      setActiveChannel(key);
-      toast.success("更新通道已切换，下次检查更新生效");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    }
-  };
 
   useEffect(() => {
     if (!open) return;
@@ -215,56 +147,6 @@ export function AboutSetting(_props: AboutSettingProps) {
                   {deviceIdValue}
                 </span>
               </SettingRow>
-            </SettingCard>
-          </div>
-        </div>
-
-        <div>
-          <SectionTitle>更新设置</SectionTitle>
-          <div className="space-y-3">
-            <SettingCard>
-              <SettingRow label="更新通道" desc="慢走模式仅获取正式版；跑步模式可获取预览版">
-                <Select.Root
-                  selectedKey={activeChannel}
-                  onSelectionChange={handleChannelChange}
-                  aria-label="更新通道"
-                  className="w-48"
-                >
-                  <Select.Trigger className="h-8 rounded-lg border border-border/40 dark:border-white/[0.08] bg-white/60 dark:bg-black/30 px-3 hover:border-primary/30 transition-colors">
-                    <Select.Value className="text-[13px] text-foreground">
-                      {channels.find((c) => c.key === activeChannel)?.label ?? "慢走模式"}
-                    </Select.Value>
-                    <Select.Indicator>
-                      <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-                    </Select.Indicator>
-                  </Select.Trigger>
-                  <Select.Popover className="z-50 rounded-xl border border-border/50 dark:border-white/[0.08] bg-background shadow-xl p-1.5 w-52">
-                    <ListBox className="outline-none">
-                      {channels.map((c) => (
-                        <ListBoxItem
-                          key={c.key}
-                          id={c.key}
-                          textValue={c.label}
-                          className="text-[13px] py-1.5 px-2.5 rounded-lg data-[selected=true]:bg-primary/10 data-[selected=true]:text-primary outline-none cursor-pointer"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span>{c.label}</span>
-                            <span className="text-[12px] text-muted-foreground">{c.desc}</span>
-                          </div>
-                        </ListBoxItem>
-                      ))}
-                    </ListBox>
-                  </Select.Popover>
-                </Select.Root>
-              </SettingRow>
-            </SettingCard>
-            <SettingCard>
-              <SettingSwitch
-                label="优先通过 Account 获取更新"
-                desc="默认先请求 Account 更新接口（可按设备/账户返回加速下载地址）；不可用时自动回落 GitHub。关闭后只走原有 GitHub 流程"
-                checked={sourcePreference === "account"}
-                onChange={(value) => void handleSourceToggle(value)}
-              />
             </SettingCard>
           </div>
         </div>

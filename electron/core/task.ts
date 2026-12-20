@@ -30,11 +30,14 @@ import { getConfig } from '../config';
 import {
   createInstance,
   updateInstance,
+  getInstanceInfo,
   resolveInstanceDataDir,
+  repairInstance,
   type InstanceRuntime,
 } from './instance';
 import { resolveGamePath } from './paths';
-import { installMod } from './modrinth';
+import { installContent, type ContentInstallResult } from './content-install';
+import { installModpack } from './modpack-install';
 
 // 任务执行钩子：主进程用它向渲染进程广播日志
 export interface TaskHooks {
@@ -64,6 +67,7 @@ interface ModInstallTaskParams {
   versionId?: string;
   gamePath: string;
   source: 'modrinth' | 'curseforge';
+  projectType?: 'mod' | 'resourcepack' | 'shader';
 }
 
 // 执行器工厂：根据参数与钩子创建 @xmcl/task 任务
@@ -194,7 +198,7 @@ class InstallSimTask extends SimTask {
   }
 }
 
-class ModInstallTask extends AbortableTask<Awaited<ReturnType<typeof installMod>>> {
+class ModInstallTask extends AbortableTask<ContentInstallResult> {
   private controller: AbortController | undefined;
   private abortRequested = false;
 
@@ -205,9 +209,10 @@ class ModInstallTask extends AbortableTask<Awaited<ReturnType<typeof installMod>
     super();
   }
 
-  protected async process(): Promise<Awaited<ReturnType<typeof installMod>>> {
+  protected async process(): Promise<ContentInstallResult> {
     if (this.isCancelled) throw new CancelledError();
-    const { projectId, versionId, gamePath, source } = this.rawParams;
+    const { projectId, versionId, gamePath, source, projectType } = this.rawParams;
+    const contentType = projectType === 'resourcepack' || projectType === 'shader' ? projectType : 'mod';
     if (
       typeof projectId !== 'string' ||
       typeof gamePath !== 'string' ||
@@ -222,13 +227,14 @@ class ModInstallTask extends AbortableTask<Awaited<ReturnType<typeof installMod>
     this._total = 0;
     const controller = new AbortController();
     this.controller = controller;
-    this.hooks.log('info', '正在准备 Mod 文件…');
+    this.hooks.log('info', '正在准备资源文件…');
 
     try {
-      const result = await installMod(
+      const result = await installContent(
         projectId,
         versionId,
         resolveInstanceDataDir(gamePath),
+        contentType,
         source,
         {
           signal: controller.signal,
@@ -241,6 +247,129 @@ class ModInstallTask extends AbortableTask<Awaited<ReturnType<typeof installMod>
       );
       this.hooks.log('info', `已安装文件：${result.filename}`);
       return result;
+    } finally {
+      if (this.controller === controller) this.controller = undefined;
+    }
+  }
+
+  protected abort(): void {
+    this.abortRequested = true;
+    this.controller?.abort();
+  }
+
+  protected isAbortedError(error: unknown): boolean {
+    return this.abortRequested || error instanceof CancelledError;
+  }
+}
+
+class RepairInstanceTask extends AbortableTask<
+  Awaited<ReturnType<typeof repairInstance>>
+> {
+  private controller: AbortController | undefined;
+  private abortRequested = false;
+
+  constructor(
+    private readonly rawParams: Record<string, unknown>,
+    private readonly hooks: TaskHooks,
+  ) {
+    super();
+  }
+
+  protected async process(): Promise<Awaited<ReturnType<typeof repairInstance>>> {
+    if (this.isCancelled) throw new CancelledError();
+    const { name, gamePath } = this.rawParams;
+    if (typeof name !== 'string' || typeof gamePath !== 'string') {
+      throw new Error('Invalid instance repair task parameters');
+    }
+
+    this.abortRequested = false;
+    this._progress = 0;
+    this._total = 0;
+    const controller = new AbortController();
+    this.controller = controller;
+    this.hooks.log('info', '正在检查并补齐实例文件…');
+
+    try {
+      return await repairInstance(
+        name,
+        resolveGamePath(gamePath),
+        {
+          onProgress: (progress) => {
+            if (controller.signal.aborted) throw new CancelledError();
+            const current = Number(progress.current) || 0;
+            const total = Number(progress.total) || 0;
+            if (total > 0) this._total = total;
+            const increment = current - this._progress;
+            if (increment > 0) this.update(increment);
+            if (progress.message) this.hooks.log('info', progress.message);
+          },
+        },
+        getConfig().download,
+      );
+    } finally {
+      if (this.controller === controller) this.controller = undefined;
+    }
+  }
+
+  protected abort(): void {
+    this.abortRequested = true;
+    this.controller?.abort();
+  }
+
+  protected isAbortedError(error: unknown): boolean {
+    return this.abortRequested || error instanceof CancelledError;
+  }
+}
+
+class ModpackInstallTask extends AbortableTask<
+  Awaited<ReturnType<typeof installModpack>>
+> {
+  private controller: AbortController | undefined;
+  private abortRequested = false;
+
+  constructor(
+    private readonly rawParams: Record<string, unknown>,
+    private readonly hooks: TaskHooks,
+  ) {
+    super();
+  }
+
+  protected async process(): Promise<Awaited<ReturnType<typeof installModpack>>> {
+    if (this.isCancelled) throw new CancelledError();
+    const { projectId, versionId, gamePath, name } = this.rawParams;
+    if (
+      typeof projectId !== 'string' ||
+      typeof gamePath !== 'string' ||
+      typeof name !== 'string' ||
+      (versionId !== undefined && typeof versionId !== 'string')
+    ) {
+      throw new Error('Invalid modpack installation task parameters');
+    }
+
+    this.abortRequested = false;
+    this._progress = 0;
+    this._total = 0;
+    const controller = new AbortController();
+    this.controller = controller;
+    let lastMessage = '';
+
+    try {
+      return await installModpack(
+        { projectId, versionId, gamePath, name },
+        {
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (controller.signal.aborted) throw new CancelledError();
+            if (progress.total > 0) this._total = progress.total;
+            const increment = progress.current - this._progress;
+            if (increment > 0) this.update(increment);
+            if (progress.message && progress.message !== lastMessage) {
+              lastMessage = progress.message;
+              this.hooks.log('info', progress.message);
+            }
+          },
+        }
+      );
     } finally {
       if (this.controller === controller) this.controller = undefined;
     }
@@ -276,6 +405,18 @@ executorRegistry.set('install-mod', (raw, hooks) =>
   new ModInstallTask(raw, hooks).setName('mods.install'),
 );
 
+executorRegistry.set('install-content', (raw, hooks) =>
+  new ModInstallTask(raw, hooks).setName('content.install'),
+);
+
+executorRegistry.set('repair-instance', (raw, hooks) =>
+  new RepairInstanceTask(raw, hooks).setName('repair'),
+);
+
+executorRegistry.set('install-modpack', (raw, hooks) =>
+  new ModpackInstallTask(raw, hooks).setName('modpack.install'),
+);
+
 // ==================== 真实执行器（实例安装）====================
 
 // install：使用 @xmcl/installer 的 Task 版本函数安装 Minecraft 实例
@@ -292,7 +433,16 @@ executorRegistry.set('install', (rawParams, hooks) => {
     hooks.log('info', `创建实例: ${name}`);
     await this.yield(
       task('create', async () => {
-        await createInstance(name, gamePath, runtime, { description: p.description });
+        try {
+          await createInstance(name, gamePath, runtime, { description: p.description });
+        } catch (error) {
+          // 重试已中断的创建任务时，实例目录已经存在，沿用现有实例继续补齐文件。
+          try {
+            getInstanceInfo(name, gamePath);
+          } catch {
+            throw error;
+          }
+        }
       }),
     );
 
@@ -391,6 +541,9 @@ export function createXmclTask(
 // 将 @xmcl/task 的 path 映射为前端展示的阶段文案
 const STAGE_MAP: [RegExp, string][] = [
   [/^mods\.install/, '下载 Mod'],
+  [/^content\.install/, '下载资源'],
+  [/^repair/, '修复实例'],
+  [/^modpack\.install/, '安装整合包'],
   [/^install\.create/, '创建实例'],
   [/^install\.minecraft/, '下载 Minecraft'],
   [/^install\.forge/, '安装 Forge'],

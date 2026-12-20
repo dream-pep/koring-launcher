@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { UpdateAvailableDialog } from "@/components/UpdateAvailableDialog";
 import { RuntimeNotices } from "@/components/RuntimeNotices";
 import { NotificationRuntime } from "@/components/notifications/NotificationRuntime";
+import { WidgetConsentDialog } from "@/components/widgets/WidgetConsentDialog";
 import { ActivationGate } from "@/components/ActivationGate";
 import { useA11yStore } from "@/stores/a11yStore";
 import { useDevStore } from "@/stores/devStore";
@@ -84,6 +85,9 @@ export function RootLayout({
 
       {/* Global confirm dialog */}
       <ConfirmDialog />
+
+      {/* 小组件读取启动器数据前的授权弹窗 */}
+      <WidgetConsentDialog />
 
       {/* 全局：发现新版本弹窗（检查到新版本时自动弹出） */}
       <UpdateAvailableDialog />

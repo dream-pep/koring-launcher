@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { TERRACOTTA_URL } from "@/api/terracotta";
 import type { TerracottaConfig } from "@/api/config";
-import { SettingBadge, SettingCard, SettingRow, PageHeader, SectionTitle } from "@/components/setting";
+import { SettingBadge, SettingCard, SettingRow, PageHeader, SectionTitle, SettingNotice } from "@/components/setting";
 import { useConfirmDialogStore } from "@/stores/confirmDialogStore";
 import { useConfigStore } from "@/stores/configStore";
 import { useKoringAuthStore } from "@/stores/koringAuthStore";
@@ -150,6 +150,7 @@ export function TawaOnlineSetting() {
       ) : null}
 
       <div className="space-y-6">
+        <SettingNotice variant="refactor" />
 
         {/* ---------- 程序与版本 ---------- */}
         <div>

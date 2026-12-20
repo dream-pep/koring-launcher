@@ -2,10 +2,24 @@ import { useTaskStore } from "@/stores/taskStore";
 import { TaskCard } from "@/components/task/TaskCard";
 import { Button } from "@/components/ui/button";
 import { Trash2, Inbox } from "lucide-react";
+import { useConfigStore } from "@/stores/configStore";
+import { useConfirmDialogStore } from "@/stores/confirmDialogStore";
 
 export function TaskQueue() {
   const tasks = useTaskStore((s) => s.tasks);
   const clearHistory = useTaskStore((s) => s.clearHistory);
+  const handleClearHistory = () => {
+    if (useConfigStore.getState().config.ui.skipNonEssentialWarnings) {
+      clearHistory();
+      return;
+    }
+    useConfirmDialogStore.getState().openDialog({
+      title: "清空历史任务？",
+      description: "只会移除已结束的任务记录，不会影响正在进行的任务和通知。",
+      confirmLabel: "清空",
+      onConfirm: () => clearHistory(),
+    });
+  };
 
   const activeTasks = tasks.filter(
     (t) => t.status === "pending" || t.status === "running",
@@ -13,9 +27,10 @@ export function TaskQueue() {
   const pausedTasks = tasks.filter((t) => t.status === "paused");
   const completedTasks = tasks.filter(
     (t) =>
-      t.status === "completed" ||
-      t.status === "failed" ||
-      t.status === "cancelled",
+    t.status === "completed" ||
+    t.status === "failed" ||
+    t.status === "cancelled" ||
+    t.status === "interrupted",
   );
   const hasCompleted = completedTasks.length > 0;
   const activeCount = activeTasks.length + pausedTasks.length;
@@ -40,7 +55,7 @@ export function TaskQueue() {
             <Button
               variant="ghost"
               size="sm"
-              onClick={clearHistory}
+              onClick={handleClearHistory}
               className="text-muted-foreground hover:text-destructive"
             >
               <Trash2 className="w-3.5 h-3.5 mr-1.5" />

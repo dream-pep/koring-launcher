@@ -10,6 +10,7 @@ import {
   SettingSwitch,
   SettingInput,
   SettingFilePicker,
+  SettingNotice,
 } from "@/components/setting";
 
 /** 高级设置的默认值（「重置本页」用） */
@@ -47,6 +48,7 @@ export function AdvancedSetting() {
       <PageHeader title="高级设置" desc="底层启动参数与诊断选项；改动前请确认你了解它的作用" />
 
       <div className="space-y-6">
+        <SettingNotice variant="refactor" />
         {/* 游戏参数 */}
         <div>
           <SectionTitle>游戏参数</SectionTitle>
@@ -61,6 +63,28 @@ export function AdvancedSetting() {
                 mono
                 width="w-80"
               />
+            </SettingCard>
+            <SettingCard>
+              <div className="space-y-3">
+                <SettingInput
+                  label="包装启动命令"
+                  desc="用于在 Java 启动前包装运行的命令；例如性能捕获工具。留空则不使用"
+                  value={adv.wrapperCmd}
+                  onChange={(v) => setAdvanced({ wrapperCmd: v })}
+                  placeholder="例如 D:\tools\wrapper.exe"
+                  mono
+                  width="w-80"
+                />
+                <SettingInput
+                  label="游戏退出后执行命令"
+                  desc="在游戏关闭后运行，可用于清理、通知或启动其他程序"
+                  value={adv.postExitCmd}
+                  onChange={(v) => setAdvanced({ postExitCmd: v })}
+                  placeholder="例如 cmd /c D:\scripts\after-game.bat"
+                  mono
+                  width="w-80"
+                />
+              </div>
             </SettingCard>
           </div>
         </div>
@@ -103,6 +127,12 @@ export function AdvancedSetting() {
                   desc="开启后写入完整日志（userData/koring.log，5MB 轮转），并给游戏进程附加 -Dkoring.debugMode=true"
                   checked={adv.debugMode}
                   onChange={(v) => setAdvanced({ debugMode: v })}
+                />
+                <SettingSwitch
+                  label="任务详情默认展开"
+                  desc="在任务列表中直接显示日志与错误详情，排查问题更方便"
+                  checked={adv.alwaysShowInstallDetails === true}
+                  onChange={(v) => setAdvanced({ alwaysShowInstallDetails: v })}
                 />
                 <p className="text-[12px] leading-relaxed text-muted-foreground">
                   启动游戏时实例详情页会展示本次使用的版本、资源目录与 Java 路径；崩溃后可用实例页「日志」页签分析最近一次崩溃。

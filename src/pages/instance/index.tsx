@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FolderInput, FolderOpen, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { FolderInput, FolderOpen, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { PageShell, type PageShellGroup } from "@/components/page-shell";
 import {
   importExistingInstance,
@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { toast } from "@/lib/toast";
 import { InstanceList } from "./InstanceList";
+import { CreateInstanceDialog } from "./CreateInstanceDialog";
 import { useConfigStore } from "@/stores/configStore";
 
 /** 目录显示名：优先用设置页里配置的自定义名称（dirAliases），否则取路径最后一段 */
@@ -79,6 +80,7 @@ export function InstancePage() {
   // 目录右键菜单里的弹层状态
   const [renaming, setRenaming] = useState<{ folder: string; value: string } | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   // 稳定显示顺序：先按已保存的顺序，新增/缺失的目录再补到末尾
   const folders = useMemo(() => {
@@ -276,6 +278,12 @@ export function InstancePage() {
         title: "添加与导入",
         items: [
           {
+            key: "create-instance",
+            label: "新建实例",
+            icon: <Plus className="w-[18px] h-[18px] shrink-0" />,
+            onSelect: () => setCreateOpen(true),
+          },
+          {
             key: "import-folder",
             label: importing ? "正在扫描并导入…" : "导入已有文件夹",
             icon: importing ? (
@@ -374,6 +382,11 @@ export function InstancePage() {
           </div>
         </div>
       </Modal>
+      <CreateInstanceDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => setReloadKey((value) => value + 1)}
+      />
     </>
   );
 }

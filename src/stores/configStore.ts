@@ -13,6 +13,8 @@ import {
   type DownloadConfig,
   type NetworkConfig,
   type UiConfig,
+  type UpdateConfig,
+  type WidgetsConfig,
   type ActivationConfig,
   type KoringDeviceConfig,
   type InstanceMeta,
@@ -46,6 +48,8 @@ interface ConfigState {
   setDownload: (patch: Partial<DownloadConfig>) => void;
   setNetwork: (patch: Partial<NetworkConfig>) => void;
   setUi: (patch: Partial<UiConfig>) => void;
+  setUpdate: (patch: Partial<UpdateConfig>) => void;
+  setWidgets: (patch: Partial<WidgetsConfig>) => void;
   setActivation: (patch: Partial<ActivationConfig>) => void;
   setInstances: (instances: InstanceMeta[]) => void;
   setOobe: (value: boolean) => void;
@@ -54,7 +58,7 @@ interface ConfigState {
 }
 
 const DEFAULT_CONFIG: AppConfig = {
-  version: 1,
+  version: 2,
   appVersion: "",
   oobe: true,
   app: { language: "zh-CN" },
@@ -74,16 +78,18 @@ const DEFAULT_CONFIG: AppConfig = {
     useJavaExe: false,
     gc: "auto",
     jvmArgs: "",
+    envVars: "",
   },
-  advanced: { afterLaunch: "minimize", winMode: "default", customWidth: 854, customHeight: 480, gameArgs: "", preLaunchCmd: "", debugMode: false, server: { ip: "", port: 25565 } },
-  download: { source: "bmclapi", threads: 16, customVersionManifest: "", customMavenHost: "", customAssetsHost: "" },
+  advanced: { afterLaunch: "minimize", winMode: "default", customWidth: 854, customHeight: 480, gameArgs: "", preLaunchCmd: "", wrapperCmd: "", postExitCmd: "", refocusOnGameClose: false, alwaysShowInstallDetails: false, debugMode: false, server: { ip: "", port: 25565 } },
+  download: { source: "bmclapi", maxConcurrentDownloads: 10, maxConcurrentWrites: 10, customVersionManifest: "", customMavenHost: "", customAssetsHost: "" },
   network: {
     securityId: { enabled: false, authUrl: "" },
     terracotta: { publicNodes: [], binaryPath: "" },
   },
-  ui: { showInstanceTitle: true, showHomeAccount: true, showTaskButton: true, homeTitleDetail: "version", showQuickActions: true },
+  ui: { showInstanceTitle: true, showHomeAccount: true, showTaskButton: true, homeTitleDetail: "version", showQuickActions: true, defaultPage: "home", compactInstanceCards: false, showPlayTime: true, showInstanceSavesTab: true, showInstanceScreenshotsTab: true, skipNonEssentialWarnings: false },
   activation: { versionOk: false, deviceOk: false, checkedAt: 0, version: "", reason: "", upgradeTarget: "" },
-  update: { state: "idle", version: "", percent: 0, transferred: 0, total: 0, source: "github", channel: "woker", error: "" },
+  update: { state: "idle", version: "", percent: 0, transferred: 0, total: 0, source: "github", channel: "woker", sourcePreference: "account", autoDownload: false, notifyNewVersion: true, error: "" },
+  widgets: { items: [], permissions: {} },
   instances: [],
 };
 
@@ -193,6 +199,18 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
     const { config } = get();
     set({ config: { ...config, ui: { ...config.ui, ...patch } } });
     submit("ui", patch);
+  },
+
+  setUpdate: (patch) => {
+    const { config } = get();
+    set({ config: { ...config, update: { ...config.update, ...patch } } });
+    submit("update", patch);
+  },
+
+  setWidgets: (patch) => {
+    const { config } = get();
+    set({ config: { ...config, widgets: { ...config.widgets, ...patch } } });
+    submit("widgets", patch);
   },
 
   setActivation: (patch) => {

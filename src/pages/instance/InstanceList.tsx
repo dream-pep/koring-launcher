@@ -79,6 +79,7 @@ export function InstanceList({ gamePath }: InstanceListProps) {
 
   const selectedInstance = useConfigStore((s) => s.config.game.selectedInstance);
   const setGame = useConfigStore((s) => s.setGame);
+  const ui = useConfigStore((s) => s.config.ui);
   const selectInstance = useInstanceStore((s) => s.select);
   const navigate = useRouteStore((s) => s.navigate);
 
@@ -194,10 +195,16 @@ export function InstanceList({ gamePath }: InstanceListProps) {
         const minecraft = runtime?.minecraft ?? "";
         const typeLabel = versionTypeLabel(versionTypes?.get(minecraft), minecraft);
         const loaders = loaderLabel(runtime);
-        const subtitle = [typeLabel, minecraft, loaders].filter(Boolean).join(" · ");
+        const playtime = instance.config.playtime
+          ? `${Math.floor(instance.config.playtime / 3600000)} 小时`
+          : "";
+        const subtitle = [typeLabel, minecraft, loaders, ui.showPlayTime !== false ? playtime : ""]
+          .filter(Boolean)
+          .join(" · ");
         const name = instance.config.name || instance.name;
         const isSelected = selectedInstance === instance.name;
         const isPending = pendingName === instance.name;
+        const compact = ui.compactInstanceCards === true;
 
         return (
           <button
@@ -207,7 +214,8 @@ export function InstanceList({ gamePath }: InstanceListProps) {
             onClick={() => void handleSelect(instance)}
             className={cn(
               cardCls,
-              "group w-full px-4 py-3 text-left transition-colors",
+              "group w-full text-left transition-colors",
+              compact ? "px-3 py-2" : "px-4 py-3",
               "hover:border-black/[0.1] hover:bg-white/95 dark:hover:border-white/[0.12] dark:hover:bg-black/55",
               "disabled:cursor-default disabled:opacity-60",
             )}
@@ -216,7 +224,7 @@ export function InstanceList({ gamePath }: InstanceListProps) {
               <img
                 src={GRASS_ICON}
                 alt=""
-                className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                className={cn("shrink-0 rounded-lg object-cover", compact ? "h-8 w-8" : "h-10 w-10")}
                 style={{ imageRendering: "pixelated" }}
               />
               <div className="min-w-0 flex-1">

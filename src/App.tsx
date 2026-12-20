@@ -196,6 +196,7 @@ function App() {
       // 配置里没有版本记录 → 补写当前版本（新装/旧配置迁移），直接进主页
       if (!cfg.appVersion) {
         useConfigStore.getState().setAppVersion(VERSION);
+        if (cfg.ui.defaultPage === "gallery") useRouteStore.getState().navigate("gallery");
         return;
       }
 
@@ -203,6 +204,11 @@ function App() {
       // 升级后 appVersion 仍是旧版本号（主进程不自动刷新），由 upvp 流程完成时写入新版本
       if (cfg.appVersion !== VERSION) {
         useRouteStore.getState().navigate("upvp/complete");
+        return;
+      }
+
+      if (cfg.ui.defaultPage === "gallery") {
+        useRouteStore.getState().navigate("gallery");
       }
     };
 

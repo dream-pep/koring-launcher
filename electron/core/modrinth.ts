@@ -51,18 +51,33 @@ interface ModCategory {
   projectType: string;
 }
 
-interface ModVersionResult {
+export type ContentProjectType = 'mod' | 'modpack' | 'resourcepack' | 'shader';
+
+export interface ModVersionFile {
+  filename: string;
+  url: string;
+  size: number;
+  primary: boolean;
+  hashes?: {
+    sha1?: string;
+    sha512?: string;
+  };
+}
+
+export interface ModVersionDependency {
+  versionId?: string | null;
+  projectId?: string | null;
+  dependencyType?: string;
+}
+
+export interface ModVersionResult {
   id: string;
   name: string;
   versionNumber: string;
   gameVersions: string[];
   loaders: string[];
-  files: {
-    filename: string;
-    url: string;
-    size: number;
-    primary: boolean;
-  }[];
+  files: ModVersionFile[];
+  dependencies?: ModVersionDependency[];
 }
 
 async function searchModrinth(
@@ -296,6 +311,15 @@ export async function getModVersions(
         url: string;
         size: number;
         primary: boolean;
+        hashes?: {
+          sha1?: string;
+          sha512?: string;
+        };
+      }>;
+      dependencies?: Array<{
+        version_id?: string | null;
+        project_id?: string | null;
+        dependency_type?: string;
       }>;
     }>;
 
@@ -310,6 +334,12 @@ export async function getModVersions(
         url: f.url,
         size: f.size,
         primary: f.primary,
+        hashes: f.hashes,
+      })),
+      dependencies: (v.dependencies ?? []).map((d) => ({
+        versionId: d.version_id,
+        projectId: d.project_id,
+        dependencyType: d.dependency_type,
       })),
     }));
   }

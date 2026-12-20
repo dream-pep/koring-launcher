@@ -3,7 +3,7 @@ import { useConfigStore } from "@/stores/configStore";
 import { Input } from "@heroui/react";
 import { Switch } from "@/components/ui/switch";
 import { ShieldCheck } from "lucide-react";
-import { SettingCard, SettingRow, PageHeader, SectionTitle, fieldCls } from "@/components/setting";
+import { SettingCard, SettingRow, PageHeader, SectionTitle, SettingNotice, fieldCls } from "@/components/setting";
 
 export function SecurityIdSetting() {
   const enabled = useConfigStore((s) => s.config.network.securityId.enabled);
@@ -23,6 +23,7 @@ export function SecurityIdSetting() {
       <PageHeader title="第三方认证" desc="使用自定义认证服务器替代 Microsoft 认证（适用于离线服务器）" />
 
       <div className="space-y-6">
+        <SettingNotice variant="deprecated" />
         <div>
           <SectionTitle>认证服务</SectionTitle>
           <div className="space-y-3">

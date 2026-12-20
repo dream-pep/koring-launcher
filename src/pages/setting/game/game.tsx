@@ -10,6 +10,8 @@ import {
   SettingInput,
   SettingNumberField,
   SettingSelect,
+  SettingSwitch,
+  SettingNotice,
 } from "@/components/setting";
 
 /** 启动器行为（对齐 PCL「启动后启动器可见性」） */
@@ -72,6 +74,8 @@ export function GameSetting() {
       <PageHeader title="游戏" desc="全局默认启动参数：启动器行为、窗口、进服与网络协议" />
 
       <div className="space-y-6">
+        <SettingNotice variant="refactor" />
+
         {/* 启动器行为 */}
         <div>
           <SectionTitle>启动器行为</SectionTitle>
@@ -92,6 +96,14 @@ export function GameSetting() {
                   </p>
                 )}
               </div>
+            </SettingCard>
+            <SettingCard>
+              <SettingSwitch
+                label="游戏退出后回到启动器"
+                desc="游戏窗口关闭后把启动器拉回前台，方便直接选择下一个要做的事"
+                checked={adv.refocusOnGameClose === true}
+                onChange={(v) => setAdvanced({ refocusOnGameClose: v })}
+              />
             </SettingCard>
           </div>
         </div>

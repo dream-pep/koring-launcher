@@ -4,6 +4,7 @@ import { useInstanceStore } from "@/stores/instanceStore";
 import { MinecraftAccountCard } from "@/components/account/MinecraftAccountCard";
 import { InstanceTitle } from "./InstanceTitle";
 import { StartCard } from "./StartCard";
+import { WidgetArea } from "@/components/widgets/WidgetArea";
 
 export function Home() {
   const gamePath = useConfigStore((state) => state.config.game.gameDir);
@@ -36,7 +37,7 @@ export function Home() {
   }, [gamePath, setCurrent]);
 
   return (
-    <div className="relative h-full overflow-hidden">
+    <WidgetArea>
       {/* 左上角：Minecraft 游戏账户卡（与设置侧栏顶部账户卡同排版，点击进入游戏账户设置） */}
       {showHomeAccount && (
         <div className="absolute left-6 top-6 z-20">
@@ -58,6 +59,7 @@ export function Home() {
           <StartCard />
         </div>
       </div>
-    </div>
+
+    </WidgetArea>
   );
 }

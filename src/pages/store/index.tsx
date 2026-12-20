@@ -9,15 +9,16 @@
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
 import { useState } from "react";
-import { Box, CalendarHeart, Package, Puzzle } from "lucide-react";
+import { Box, CalendarHeart, Image, Package, Puzzle, Sparkles } from "lucide-react";
 import { PageShell, type PageShellGroup } from "@/components/page-shell";
+import type { ModProjectType } from "@/api/mods";
 import { TodayView } from "./TodayView";
 import { GameVersionView } from "./GameVersionView";
 import { ResourceBrowseView } from "./ResourceBrowseView";
 
 const iconCls = "w-[18px] h-[18px] shrink-0";
 
-type StoreSection = "today" | "vanilla" | "mod" | "modpack";
+type StoreSection = "today" | "vanilla" | ModProjectType;
 
 export function Store() {
   const [section, setSection] = useState("today");
@@ -57,7 +58,30 @@ export function Store() {
           content: (
             <ResourceBrowseView
               projectType="mod"
-              canInstall
+              initialQuery={searchQuery}
+              searchRequestId={searchRequestId}
+            />
+          ),
+        },
+        {
+          key: "resourcepack",
+          label: "资源包",
+          icon: <Image className={iconCls} />,
+          content: (
+            <ResourceBrowseView
+              projectType="resourcepack"
+              initialQuery={searchQuery}
+              searchRequestId={searchRequestId}
+            />
+          ),
+        },
+        {
+          key: "shader",
+          label: "光影",
+          icon: <Sparkles className={iconCls} />,
+          content: (
+            <ResourceBrowseView
+              projectType="shader"
               initialQuery={searchQuery}
               searchRequestId={searchRequestId}
             />
@@ -70,7 +94,6 @@ export function Store() {
           content: (
             <ResourceBrowseView
               projectType="modpack"
-              canInstall={false}
               initialQuery={searchQuery}
               searchRequestId={searchRequestId}
             />

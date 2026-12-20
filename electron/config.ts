@@ -8,7 +8,7 @@ const { app } = electron;
 const log = createLogger('config');
 
 const CONFIG_FILE = 'Koring.yml';
-const CURRENT_VERSION = 1;
+const CURRENT_VERSION = 3;
 
 /**
  * 配置文件路径：
@@ -114,6 +114,8 @@ export interface JavaConfig {
   useJavaExe: boolean;
   gc: string;
   jvmArgs: string;
+  /** 启动游戏时附加的环境变量，每行一个 KEY=VALUE */
+  envVars: string;
 }
 
 export interface ServerConfig {
@@ -128,6 +130,14 @@ export interface AdvancedConfig {
   customHeight: number;
   gameArgs: string;
   preLaunchCmd: string;
+  /** 包装启动命令：会与启动前命令一起放在 Java 命令之前 */
+  wrapperCmd: string;
+  /** 游戏退出后执行的命令 */
+  postExitCmd: string;
+  /** 游戏退出后把启动器拉回前台 */
+  refocusOnGameClose: boolean;
+  /** 任务卡片默认展开诊断详情 */
+  alwaysShowInstallDetails: boolean;
   debugMode: boolean;
   /** 快速进入服务器（启动后自动加入；ip 为空则不自动加入） */
   server: ServerConfig;
@@ -149,6 +159,18 @@ export interface UiConfig {
   homeTitleDetail: string;
   /** 首页启动按钮下方的快捷入口（选择实例 / 打开目录） */
   showQuickActions: boolean;
+  /** 启动后的默认页面：home / gallery */
+  defaultPage: string;
+  /** 实例列表使用紧凑行布局 */
+  compactInstanceCards: boolean;
+  /** 实例卡片显示游玩时长 */
+  showPlayTime: boolean;
+  /** 实例详情显示「存档」页签 */
+  showInstanceSavesTab: boolean;
+  /** 实例详情显示「截图」页签 */
+  showInstanceScreenshotsTab: boolean;
+  /** 跳过低风险操作的确认弹窗 */
+  skipNonEssentialWarnings: boolean;
 }
 
 /**
@@ -179,8 +201,10 @@ export interface ActivationConfig {
 export interface DownloadConfig {
   /** 下载源：official | bmclapi | custom */
   source: string;
-  /** 并发线程数（1-64），同时作用于 libraries 与 assets */
-  threads: number;
+  /** 最多同时下载的文件数（1-10），作用于 libraries 与 assets */
+  maxConcurrentDownloads: number;
+  /** 最多同时写入磁盘的文件数（1-50） */
+  maxConcurrentWrites: number;
   /** 自定义源：版本清单地址 */
   customVersionManifest: string;
   /** 自定义源：Maven 仓库根地址 */
@@ -252,6 +276,10 @@ export interface UpdateConfig {
   channel: string;
   /** 更新来源偏好：account（优先调用 Account 更新接口，失败回落 GitHub）/ github */
   sourcePreference: 'account' | 'github';
+  /** 普通更新检查发现新版本后自动开始下载 */
+  autoDownload: boolean;
+  /** 发现新版本时是否弹出提示 */
+  notifyNewVersion: boolean;
   error: string;
 }
 
@@ -274,7 +302,30 @@ export interface AppConfig {
   ui: UiConfig;
   activation: ActivationConfig;
   update: UpdateConfig;
+  widgets: WidgetsConfig;
   instances: InstanceMeta[];
+}
+
+export type WidgetSize = '1x1' | '2x1' | '2x2';
+
+export interface WidgetPlacement {
+  id: string;
+  widgetId: string;
+  size: WidgetSize;
+  column: 0 | 1;
+  row: number;
+  createdAt: number;
+}
+
+export interface WidgetPermission {
+  scopes: string[];
+  state: 'granted' | 'denied';
+  decidedAt: number;
+}
+
+export interface WidgetsConfig {
+  items: WidgetPlacement[];
+  permissions: Record<string, WidgetPermission>;
 }
 
 const DEFAULTS: AppConfig = {
@@ -298,20 +349,116 @@ const DEFAULTS: AppConfig = {
     useJavaExe: false,
     gc: 'auto',
     jvmArgs: '',
+    envVars: '',
   },
-  advanced: { afterLaunch: 'minimize', winMode: 'default', customWidth: 854, customHeight: 480, gameArgs: '', preLaunchCmd: '', debugMode: false, server: { ip: '', port: 25565 } },
-  download: { source: 'bmclapi', threads: 16, customVersionManifest: '', customMavenHost: '', customAssetsHost: '' },
+  advanced: { afterLaunch: 'minimize', winMode: 'default', customWidth: 854, customHeight: 480, gameArgs: '', preLaunchCmd: '', wrapperCmd: '', postExitCmd: '', refocusOnGameClose: false, alwaysShowInstallDetails: false, debugMode: false, server: { ip: '', port: 25565 } },
+  download: { source: 'bmclapi', maxConcurrentDownloads: 10, maxConcurrentWrites: 10, customVersionManifest: '', customMavenHost: '', customAssetsHost: '' },
   network: {
     securityId: { enabled: false, authUrl: '' },
     terracotta: { publicNodes: [], binaryPath: '' },
   },
-  ui: { showInstanceTitle: true, showHomeAccount: true, showTaskButton: true, homeTitleDetail: 'version', showQuickActions: true },
+  ui: { showInstanceTitle: true, showHomeAccount: true, showTaskButton: true, homeTitleDetail: 'version', showQuickActions: true, defaultPage: 'home', compactInstanceCards: false, showPlayTime: true, showInstanceSavesTab: true, showInstanceScreenshotsTab: true, skipNonEssentialWarnings: false },
   activation: { versionOk: false, deviceOk: false, checkedAt: 0, version: '', reason: '', upgradeTarget: '' },
-  update: { state: 'idle', version: '', percent: 0, transferred: 0, total: 0, source: 'github', channel: 'woker', sourcePreference: 'account', error: '' },
+  update: { state: 'idle', version: '', percent: 0, transferred: 0, total: 0, source: 'github', channel: 'woker', sourcePreference: 'account', autoDownload: false, notifyNewVersion: true, error: '' },
+  widgets: { items: [], permissions: {} },
   instances: [],
 };
 
-function migrate(config: AppConfig): AppConfig {
+const WIDGET_SIZE_DIMENSIONS: Record<WidgetSize, { columns: number; rows: number }> = {
+  '1x1': { columns: 1, rows: 1 },
+  '2x1': { columns: 2, rows: 1 },
+  '2x2': { columns: 2, rows: 2 },
+};
+
+function normalizeWidgets(value: unknown): WidgetsConfig {
+  const source = (value && typeof value === 'object' ? value : {}) as {
+    items?: unknown;
+    permissions?: unknown;
+  };
+  const placed: WidgetPlacement[] = [];
+  const seenIds = new Set<string>();
+  const rawItems = Array.isArray(source.items) ? source.items : [];
+
+  const overlaps = (candidate: WidgetPlacement): boolean =>
+    placed.some((item) => {
+      const a = WIDGET_SIZE_DIMENSIONS[item.size as WidgetSize] ?? WIDGET_SIZE_DIMENSIONS['1x1'];
+      const b = WIDGET_SIZE_DIMENSIONS[candidate.size];
+      return (
+        candidate.column < item.column + a.columns &&
+        item.column < candidate.column + b.columns &&
+        candidate.row < item.row + a.rows &&
+        item.row < candidate.row + b.rows
+      );
+    });
+
+  for (const rawItem of rawItems) {
+    if (!rawItem || typeof rawItem !== 'object') continue;
+    const item = rawItem as Record<string, unknown>;
+    const widgetId = typeof item.widgetId === 'string' ? item.widgetId.trim() : '';
+    if (!widgetId) continue;
+    const size: WidgetSize =
+      item.size === '2x1' || item.size === '2x2' || item.size === '1x1' ? item.size : '1x1';
+    const columns = WIDGET_SIZE_DIMENSIONS[size].columns;
+    const rawColumn = item.column === 1 ? 1 : 0;
+    const column = (columns === 2 ? 0 : rawColumn) as 0 | 1;
+    const rawRow = Number(item.row);
+    const row = Number.isFinite(rawRow) && rawRow >= 0 ? Math.floor(rawRow) : 0;
+    let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : '';
+    if (!id || seenIds.has(id)) {
+      id = `widget-${Date.now()}-${placed.length}-${Math.random().toString(36).slice(2, 8)}`;
+    }
+    seenIds.add(id);
+
+    let placement: WidgetPlacement = {
+      id,
+      widgetId,
+      size,
+      column,
+      row,
+      createdAt: Number(item.createdAt) || Date.now(),
+    };
+
+    // 修复旧配置里的重叠：从第一行起找第一个完整可放下的位置。
+    if (overlaps(placement)) {
+      let candidateRow = 0;
+      let found = false;
+      while (!found && candidateRow < 10000) {
+        const candidate = { ...placement, row: candidateRow };
+        if (!overlaps(candidate)) {
+          placement = candidate;
+          found = true;
+        } else {
+          candidateRow += 1;
+        }
+      }
+    }
+    placed.push(placement);
+  }
+
+  const allowedIds = new Set(placed.map((item) => item.id));
+  const permissions: Record<string, WidgetPermission> = {};
+  const rawPermissions =
+    source.permissions && typeof source.permissions === 'object'
+      ? (source.permissions as Record<string, unknown>)
+      : {};
+  for (const [id, rawPermission] of Object.entries(rawPermissions)) {
+    if (!allowedIds.has(id) || !rawPermission || typeof rawPermission !== 'object') continue;
+    const permission = rawPermission as Record<string, unknown>;
+    if (permission.state !== 'granted' && permission.state !== 'denied') continue;
+    const scopes = Array.isArray(permission.scopes)
+      ? permission.scopes.filter((scope): scope is string => typeof scope === 'string' && scope.length > 0)
+      : [];
+    permissions[id] = {
+      scopes: [...new Set(scopes)],
+      state: permission.state,
+      decidedAt: Number(permission.decidedAt) || Date.now(),
+    };
+  }
+
+  return { items: placed, permissions };
+}
+
+function migrate(config: AppConfig, raw?: Partial<AppConfig>): AppConfig {
   if (config.version < 1) {
     config.version = 1;
   }
@@ -323,6 +470,8 @@ function migrate(config: AppConfig): AppConfig {
     speedLimit?: number;
     source?: string;
     threads?: number;
+    maxConcurrentDownloads?: number;
+    maxConcurrentWrites?: number;
     customVersionManifest?: string;
     customMavenHost?: string;
     customAssetsHost?: string;
@@ -331,13 +480,37 @@ function migrate(config: AppConfig): AppConfig {
     const raw = legacy.fileSource || legacy.versionSource;
     legacy.source = raw === 'official' ? 'official' : 'bmclapi';
   }
+  const rawDownload = raw?.download as Record<string, unknown> | undefined;
+  const hasNewDownloadSetting = Boolean(
+    rawDownload && Object.prototype.hasOwnProperty.call(rawDownload, 'maxConcurrentDownloads')
+  );
+  const migratedThreads = Number(legacy.threads);
+  const rawDownloads =
+    !hasNewDownloadSetting &&
+    Number.isFinite(migratedThreads) &&
+    migratedThreads > 0
+      ? migratedThreads
+      : Number(legacy.maxConcurrentDownloads);
+  const maxConcurrentDownloads = Number.isFinite(rawDownloads) && rawDownloads > 0
+    ? Math.min(10, Math.max(1, Math.floor(rawDownloads)))
+    : DEFAULTS.download.maxConcurrentDownloads;
+  const rawWrites = Number(legacy.maxConcurrentWrites);
+  const maxConcurrentWrites = Number.isFinite(rawWrites) && rawWrites > 0
+    ? Math.min(50, Math.max(1, Math.floor(rawWrites)))
+    : DEFAULTS.download.maxConcurrentWrites;
   config.download = {
     source: legacy.source === 'official' || legacy.source === 'custom' ? legacy.source : 'bmclapi',
-    threads: Math.min(64, Math.max(1, Number(legacy.threads) || DEFAULTS.download.threads)),
+    maxConcurrentDownloads,
+    maxConcurrentWrites,
     customVersionManifest: legacy.customVersionManifest || '',
     customMavenHost: legacy.customMavenHost || '',
     customAssetsHost: legacy.customAssetsHost || '',
   };
+
+  config.ui.defaultPage = config.ui.defaultPage === 'gallery' ? 'gallery' : 'home';
+  config.java.envVars = typeof config.java.envVars === 'string' ? config.java.envVars : '';
+  config.advanced.wrapperCmd = typeof config.advanced.wrapperCmd === 'string' ? config.advanced.wrapperCmd : '';
+  config.advanced.postExitCmd = typeof config.advanced.postExitCmd === 'string' ? config.advanced.postExitCmd : '';
 
   // 版本隔离档位：非法值兜底成「隔离到实例目录」（旧配置没有该字段时 mergeDeep 已补默认值）
   const isolation = config.game.isolation as string | undefined;
@@ -360,6 +533,8 @@ function migrate(config: AppConfig): AppConfig {
   // 更新来源偏好：旧配置没有该键 → 默认 Account 优先；非法值同样回落默认。
   const pref = (config.update as { sourcePreference?: unknown } | undefined)?.sourcePreference;
   config.update.sourcePreference = pref === 'github' ? 'github' : 'account';
+
+  config.widgets = normalizeWidgets(config.widgets);
 
   return config;
 }
@@ -407,7 +582,7 @@ export function loadConfig(): AppConfig {
     if (!raw.trim()) return { ...DEFAULTS };
     const parsed = yaml.load(raw) as Partial<AppConfig>;
     // 用 mergeDeep 补齐嵌套默认值：旧配置文件缺少新键时不会变成 undefined
-    const config = migrate(mergeDeep(DEFAULTS, parsed) as AppConfig);
+    const config = migrate(mergeDeep(DEFAULTS, parsed) as AppConfig, parsed);
     config.version = CURRENT_VERSION;
     return config;
   } catch {

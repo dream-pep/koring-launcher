@@ -48,6 +48,21 @@ export function parseArgs(line: string): string[] {
   return args;
 }
 
+/** 解析每行一个 KEY=VALUE 的环境变量设置；空行与 # 开头的行会被忽略。 */
+export function parseEnvVars(input: string | undefined | null): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const line of (input ?? '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const index = trimmed.indexOf('=');
+    if (index <= 0) continue;
+    const key = trimmed.slice(0, index).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    result[key] = trimmed.slice(index + 1).trim();
+  }
+  return result;
+}
+
 /**
  * 将启动器配置（AppConfig.java / AppConfig.advanced）+ 实例信息 + 账户档案
  * 映射为 @xmcl/core 的 LaunchOption。
@@ -120,6 +135,12 @@ export function buildLaunchOptions(
     resolution = { width: adv.customWidth || 854, height: adv.customHeight || 480 };
   }
 
+  const prependCommand = [
+    ...parseArgs(adv.preLaunchCmd ?? ''),
+    ...parseArgs(adv.wrapperCmd ?? ''),
+  ];
+  const customEnv = parseEnvVars(java.envVars);
+
   return {
     gameProfile: { name: profile.username, id: profile.uuid },
     accessToken: profile.accessToken,
@@ -135,7 +156,11 @@ export function buildLaunchOptions(
     extraJVMArgs,
     extraMCArgs,
     server,
-    prependCommand: adv.preLaunchCmd?.trim() ? parseArgs(adv.preLaunchCmd) : undefined,
+    prependCommand: prependCommand.length > 0 ? prependCommand : undefined,
+    extraExecOption:
+      Object.keys(customEnv).length > 0
+        ? { env: { ...process.env, ...customEnv } }
+        : undefined,
     launcherName: 'Koring Launcher',
     launcherBrand: 'Koring',
   };

@@ -10,6 +10,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { spawn } from 'node:child_process';
 import { Version, launch, createMinecraftProcessWatcher } from '@xmcl/core';
 import type { ResolvedVersion } from '@xmcl/core';
 import type { AppConfig } from '../config';
@@ -132,7 +133,11 @@ export async function launchGame(options: LaunchGameOptions): Promise<GameLaunch
   // 5. 启动（detached：启动器关闭后游戏继续运行；pipe：转发 stdout/stderr）
   const mcProcess = await launch({
     ...launchOption,
-    extraExecOption: { detached: true, stdio: 'pipe' },
+    extraExecOption: {
+      ...(launchOption.extraExecOption ?? {}),
+      detached: true,
+      stdio: 'pipe',
+    },
   });
 
   // 6. 事件监听
@@ -165,6 +170,19 @@ export async function launchGame(options: LaunchGameOptions): Promise<GameLaunch
       });
     } catch {
       // 忽略 playtime 更新失败
+    }
+    if (config.advanced?.postExitCmd?.trim()) {
+      try {
+        const child = spawn(config.advanced.postExitCmd, {
+          shell: true,
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        child.unref();
+      } catch (error) {
+        console.warn('[launcher] 游戏退出后命令执行失败:', error);
+      }
     }
   });
 

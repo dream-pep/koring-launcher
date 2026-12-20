@@ -8,12 +8,13 @@
 // 未经允许的情况下删除此版权头可能会受到民事指控
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Task } from "@/types/task";
 import { useTaskStore } from "@/stores/taskStore";
 import { Button } from "@/components/ui/button";
 import { Progress, ProgressValue } from "@/components/ui/progress";
 import { FadeText } from "@/components/ui/fade-text";
+import { useConfigStore } from "@/stores/configStore";
 import {
   ChevronDown,
   X,
@@ -36,6 +37,7 @@ const statusConfig: Record<
   completed: { label: "已完成", color: "text-green-600 dark:text-green-400 bg-green-500/10", icon: Check, barColor: "bg-green-500" },
   failed: { label: "失败", color: "text-red-600 dark:text-red-400 bg-red-500/10", icon: AlertCircle, barColor: "bg-red-500" },
   cancelled: { label: "已取消", color: "text-muted-foreground bg-muted/50", icon: Ban, barColor: "bg-muted-foreground/30" },
+  interrupted: { label: "已中断", color: "text-amber-600 dark:text-amber-400 bg-amber-500/10", icon: AlertCircle, barColor: "bg-amber-500" },
 };
 
 // @xmcl/task 状态徽标文案
@@ -68,20 +70,34 @@ interface TaskCardProps {
 }
 
 export function TaskCard({ task, surface = "default" }: TaskCardProps) {
-  const [expanded, setExpanded] = useState(false);
+  const alwaysShowDetails = useConfigStore(
+    (s) => s.config.advanced.alwaysShowInstallDetails === true
+  );
+  const [expanded, setExpanded] = useState(alwaysShowDetails);
+  useEffect(() => {
+    if (alwaysShowDetails) setExpanded(true);
+  }, [alwaysShowDetails]);
   const cancelTask = useTaskStore((s) => s.cancelTask);
   const pauseTask = useTaskStore((s) => s.pauseTask);
   const resumeTask = useTaskStore((s) => s.resumeTask);
   const removeTask = useTaskStore((s) => s.removeTask);
   const retryTask = useTaskStore((s) => s.retryTask);
+  const hasExecutor = useTaskStore(
+    (s) => s.localExecutors.has(task.id) || Boolean(task.executorName)
+  );
 
   const sc = statusConfig[task.status];
   const isRunning = task.status === "running";
   const isPending = task.status === "pending";
   const isPaused = task.status === "paused";
-  const isFinished = task.status === "completed" || task.status === "failed" || task.status === "cancelled";
+  const isFinished =
+    task.status === "completed" ||
+    task.status === "failed" ||
+    task.status === "cancelled" ||
+    task.status === "interrupted";
   const canCancel = isRunning || isPending || isPaused;
-  const canRetry = task.status === "failed";
+  const canRetry =
+    (task.status === "failed" || task.status === "interrupted") && hasExecutor;
   const hasLogs = task.logs.length > 0;
   const progressPct =
     task.progress && task.progress.total > 0

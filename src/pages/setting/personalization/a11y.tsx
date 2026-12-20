@@ -1,6 +1,6 @@
 import { useA11yStore } from "@/stores/a11yStore";
 import { Switch } from "@/components/ui/switch";
-import { SettingCard, SettingRow, PageHeader, SectionTitle } from "@/components/setting";
+import { SettingCard, SettingRow, PageHeader, SectionTitle, SettingNotice } from "@/components/setting";
 
 export function A11ySetting() {
   const { reduceMotion, setReduceMotion, reduceTransparency, setReduceTransparency, highContrast, setHighContrast } = useA11yStore();
@@ -10,6 +10,7 @@ export function A11ySetting() {
       <PageHeader title="辅助功能" desc="调整动画、透明度与对比度以改善使用体验" />
 
       <div className="space-y-6">
+        <SettingNotice variant="refactor" />
         <div>
           <SectionTitle>显示</SectionTitle>
           <div className="space-y-3">

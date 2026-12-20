@@ -82,6 +82,8 @@ export interface JavaConfig {
   useJavaExe: boolean;
   gc: string;
   jvmArgs: string;
+  /** 启动游戏时附加的环境变量，每行一个 KEY=VALUE */
+  envVars: string;
 }
 
 export interface ServerConfig {
@@ -96,6 +98,10 @@ export interface AdvancedConfig {
   customHeight: number;
   gameArgs: string;
   preLaunchCmd: string;
+  wrapperCmd: string;
+  postExitCmd: string;
+  refocusOnGameClose: boolean;
+  alwaysShowInstallDetails: boolean;
   debugMode: boolean;
   /** 快速进入服务器（启动后自动加入；ip 为空则不自动加入） */
   server: ServerConfig;
@@ -117,6 +123,13 @@ export interface UiConfig {
   homeTitleDetail: string;
   /** 首页启动按钮下方的快捷入口（选择实例 / 打开目录） */
   showQuickActions: boolean;
+  /** 启动后的默认页面：home / gallery */
+  defaultPage: string;
+  compactInstanceCards: boolean;
+  showPlayTime: boolean;
+  showInstanceSavesTab: boolean;
+  showInstanceScreenshotsTab: boolean;
+  skipNonEssentialWarnings: boolean;
 }
 
 /** 激活状态（OOBE / 启动校验结果，见 electron/config.ts 同名段） */
@@ -132,8 +145,10 @@ export interface ActivationConfig {
 export interface DownloadConfig {
   /** 下载源：official（官方） | bmclapi（BMCLAPI 镜像，默认） | custom（自定义镜像地址） */
   source: string;
-  /** 并发下载线程数（1–64） */
-  threads: number;
+  /** 最多同时下载的文件数（1–10） */
+  maxConcurrentDownloads: number;
+  /** 最多同时写入磁盘的文件数（1–50） */
+  maxConcurrentWrites: number;
   /** 自定义源的版本清单地址 */
   customVersionManifest: string;
   /** 自定义源的 Maven 仓库地址 */
@@ -168,6 +183,9 @@ export interface UpdateConfig {
   total: number;
   source: string;
   channel: string;
+  sourcePreference?: 'account' | 'github';
+  autoDownload: boolean;
+  notifyNewVersion: boolean;
   error: string;
 }
 
@@ -181,6 +199,28 @@ export interface InstanceMeta {
   createdAt: number;
   lastPlayed: number;
   playtime: number;
+}
+
+export type WidgetSize = "1x1" | "2x1" | "2x2";
+
+export interface WidgetPlacement {
+  id: string;
+  widgetId: string;
+  size: WidgetSize;
+  column: 0 | 1;
+  row: number;
+  createdAt: number;
+}
+
+export interface WidgetPermission {
+  scopes: string[];
+  state: "granted" | "denied";
+  decidedAt: number;
+}
+
+export interface WidgetsConfig {
+  items: WidgetPlacement[];
+  permissions: Record<string, WidgetPermission>;
 }
 
 export interface AppConfig {
@@ -201,6 +241,7 @@ export interface AppConfig {
   ui: UiConfig;
   activation: ActivationConfig;
   update: UpdateConfig;
+  widgets: WidgetsConfig;
   instances: InstanceMeta[];
 }
 

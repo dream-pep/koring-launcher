@@ -7,6 +7,7 @@ const openLink = (url: string) => {
 };
 
 const licenses = [
+  { name: "Koring CraeKote Animation Engine", license: "LL-1.0", url: "https://github.com/dream-pep" },
   { name: "Electron", license: "MIT", url: "https://github.com/electron/electron" },
   { name: "React", license: "MIT", url: "https://github.com/facebook/react" },
   { name: "@xmcl/core", license: "MIT", url: "https://github.com/VoxelCogs/xmcl" },
@@ -32,7 +33,7 @@ export function CopyrightSetting() {
 
       <div className="space-y-6">
         <div>
-          <SectionTitle>法律信息</SectionTitle>
+          <SectionTitle>法律</SectionTitle>
           <div className="space-y-2">
             <SettingCard>
               <SettingRow label="匿名数据收集" desc="您在使用本产品时，可能会收集匿名数据，用于改进产品功能和用户体验。包括崩溃日志、崩溃操作路径与设备状态等脱敏信息。并上传至 Lenjing.Cloud 服务器。">
@@ -69,7 +70,7 @@ export function CopyrightSetting() {
         </div>
 
         <div>
-          <SectionTitle>项目代码开源协议</SectionTitle>
+          <SectionTitle>协议</SectionTitle>
           <div className="space-y-2">
             <SettingCard>
               <SettingRow label="顶层协议 LL-1.0 (LingkeLice 1.0)" desc="顶层协议使用 Shenzhen Lingke Network Technology Co., Ltd. 发布的LL-1.0协议">
@@ -91,7 +92,7 @@ export function CopyrightSetting() {
         </div>
 
         <div>
-          <SectionTitle>开源依赖</SectionTitle>
+          <SectionTitle>依赖</SectionTitle>
           <div className="space-y-2">
             {licenses.map((dep) => (
               <SettingCard key={dep.name}>
@@ -106,7 +107,7 @@ export function CopyrightSetting() {
         </div>
 
         <div>
-          <SectionTitle>字体授权</SectionTitle>
+          <SectionTitle>字体</SectionTitle>
           <div className="space-y-2">
             {fonts.map((font) => (
               <SettingCard key={font.name}>

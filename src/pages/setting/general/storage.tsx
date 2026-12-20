@@ -33,7 +33,8 @@ import {
   Wifi,
   type LucideIcon,
 } from "lucide-react";
-import { PageHeader, SectionTitle, SettingCard } from "@/components/setting";
+import { PageHeader, SectionTitle, SettingCard, SettingNumberField } from "@/components/setting";
+import { useConfigStore } from "@/stores/configStore";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
@@ -449,10 +450,25 @@ export function StorageSetting() {
   const progressTotal = progress?.total ?? 0;
   const progressPct =
     progressTotal > 0 ? Math.max(4, Math.round(((progress?.current ?? 0) / progressTotal) * 100)) : 0;
+  const download = useConfigStore((s) => s.config.download);
+  const setDownload = useConfigStore((s) => s.setDownload);
 
   return (
     <div>
       <PageHeader title="存储" desc="查看启动器与游戏数据的磁盘占用分布" />
+
+      <SectionTitle>文件写入</SectionTitle>
+      <SettingCard className="mb-6">
+        <SettingNumberField
+          label="同时写入数"
+          desc="最多同时向磁盘写入多少个文件。写入经常失败或磁盘较慢时调低一些"
+          value={download.maxConcurrentWrites}
+          min={1}
+          max={50}
+          suffix="个"
+          onChange={(value) => setDownload({ maxConcurrentWrites: value })}
+        />
+      </SettingCard>
 
       {/* 顶部：上次统计信息 + 重新统计 */}
       <div className="mb-5 flex items-center justify-between gap-3">

@@ -230,7 +230,8 @@ function downloadSettings(explicit?: DownloadSettings): DownloadSettings {
   const { download } = getConfig();
   return {
     source: download.source as DownloadSettings['source'],
-    threads: download.threads,
+    maxConcurrentDownloads: download.maxConcurrentDownloads,
+    maxConcurrentWrites: download.maxConcurrentWrites,
     customVersionManifest: download.customVersionManifest,
     customMavenHost: download.customMavenHost,
     customAssetsHost: download.customAssetsHost,

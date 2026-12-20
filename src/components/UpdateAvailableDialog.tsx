@@ -8,6 +8,7 @@ import {
 import { onUpdateStatus, getUpdateState } from "@/api/update";
 import { useRouteStore } from "@/stores/routeStore";
 import { useUpdateDialogStore } from "@/stores/updateDialogStore";
+import { useConfigStore } from "@/stores/configStore";
 import { BUILD_MODE } from "@/lib/mode";
 import { VERSION } from "@/lib/version";
 import { VersionCard } from "@/components/VersionCard";
@@ -50,6 +51,7 @@ export function UpdateAvailableDialog() {
         status.state === "available" &&
         prevStateRef.current !== "available" &&
         currentRouteRef.current !== "update" &&
+        useConfigStore.getState().config.update.notifyNewVersion !== false &&
         !alreadyOpen
       ) {
         show(status.version);
@@ -67,7 +69,12 @@ export function UpdateAvailableDialog() {
       .then((status) => {
         if (cancelled) return;
         const alreadyOpen = useUpdateDialogStore.getState().open;
-        if (status.state === "available" && currentRouteRef.current !== "update" && !alreadyOpen) {
+        if (
+          status.state === "available" &&
+          currentRouteRef.current !== "update" &&
+          useConfigStore.getState().config.update.notifyNewVersion !== false &&
+          !alreadyOpen
+        ) {
           show(status.version);
         }
         prevStateRef.current = status.state;

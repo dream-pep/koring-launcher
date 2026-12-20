@@ -5,6 +5,7 @@ import {
   SettingBadge,
   PageHeader,
   SectionTitle,
+  SettingNotice,
 } from "@/components/setting";
 
 const languageOptions = [
@@ -26,6 +27,7 @@ export function LangSetting() {
       <PageHeader title="语言" desc="选择启动器界面的显示语言与地区偏好" />
 
       <div className="space-y-6">
+        <SettingNotice variant="refactor" />
         <div>
           <SectionTitle>显示语言</SectionTitle>
           <div className="space-y-3">

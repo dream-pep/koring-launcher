@@ -19,6 +19,8 @@ import {
   Pin,
   ArrowDown,
   Loader2,
+  CheckCircle2,
+  ChevronRight,
 } from "lucide-react";
 import { useTaskStore } from "@/stores/taskStore";
 import { useTaskPanelStore } from "@/stores/taskPanelStore";
@@ -37,6 +39,8 @@ import { runNotificationAction } from "@/lib/notification-actions";
 import { refreshNotifications } from "@/lib/refresh-notifications";
 import { useRouteStore } from "@/stores/routeStore";
 import { useA11yStore } from "@/stores/a11yStore";
+import { useConfigStore } from "@/stores/configStore";
+import { useConfirmDialogStore } from "@/stores/confirmDialogStore";
 import { Button } from "@/components/ui/button";
 import { FadeText } from "@/components/ui/fade-text";
 import { TaskCard } from "./TaskCard";
@@ -384,22 +388,40 @@ function CircularProgress({ percent }: { percent: number }) {
  */
 function UpdateDownloadNotice() {
   const downloading = useUpdateStore((s) => s.downloading);
+  const installed = useUpdateStore((s) => s.installed);
   const progress = useUpdateStore((s) => s.progress);
   const update = useUpdateStore((s) => s.update);
 
-  if (!downloading) return null;
+  if (!downloading && !installed) return null;
 
-  const percent = Math.max(0, Math.min(100, progress?.percent ?? 0));
+  const percent = installed ? 100 : Math.max(0, Math.min(100, progress?.percent ?? 0));
   return (
-    <div className="notice-surface flex items-center gap-3 rounded-[14px] px-3.5 py-2.5">
-      <CircularProgress percent={percent} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-medium text-foreground">正在下载更新</p>
-        <p className="mt-0.5 text-[11px] text-muted-foreground">
-          {update?.version ? `v${update.version} · ` : ""}
-          {percent.toFixed(0)}%
-        </p>
-      </div>
+    <div className="flex flex-col gap-2.5">
+      <SectionHeader title="下载任务" count={1} />
+      <button
+        type="button"
+        onClick={() => useRouteStore.getState().navigate("update")}
+        className="notice-surface flex items-center gap-3 rounded-[14px] px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.03]"
+        aria-label="打开更新页"
+      >
+        {installed ? (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500">
+            <CheckCircle2 className="h-4 w-4" />
+          </span>
+        ) : (
+          <CircularProgress percent={percent} />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-medium text-foreground">
+            {installed ? "更新已下载" : "正在下载更新"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {update?.version ? `v${update.version} · ` : ""}
+            {installed ? "点击前往安装" : `${percent.toFixed(0)}%`}
+          </p>
+        </div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" />
+      </button>
     </div>
   );
 }
@@ -421,10 +443,12 @@ export function TaskPanel() {
   const clearHistory = useTaskStore((s) => s.clearHistory);
 
   const notificationRecords = useNotificationStore((s) => s.items);
+  const markAllRead = useNotificationStore((s) => s.markAllRead);
   const systemNotices = sortCenterNotifications(
     notificationRecords.filter((item) => item.entered && !item.deleted),
   );
   const updateDownloading = useUpdateStore((s) => s.downloading);
+  const updateInstalled = useUpdateStore((s) => s.installed);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(open);
@@ -486,9 +510,21 @@ export function TaskPanel() {
     if (open) setHistoryOpen(false);
   }, [open]);
 
+  // 打开通知中心即视为看到：未读标记自动消除；新进入中心的通知也会立即标记已读。
+  useEffect(() => {
+    if (!open) return;
+    if (notificationRecords.some((item) => !item.deleted && !item.read)) {
+      markAllRead();
+    }
+  }, [open, notificationRecords, markAllRead]);
+
   // 历史任务被清空后复位折叠态，避免下次出现历史记录时自动展开
   const hasCompletedTasks = tasks.some(
-    (t) => t.status === "completed" || t.status === "failed" || t.status === "cancelled",
+    (t) =>
+      t.status === "completed" ||
+      t.status === "failed" ||
+      t.status === "cancelled" ||
+      t.status === "interrupted",
   );
   useEffect(() => {
     if (!hasCompletedTasks) setHistoryOpen(false);
@@ -523,7 +559,16 @@ export function TaskPanel() {
   // 清空：历史任务（进行中 / 已暂停 / 通知保留）。
   // 条目会先播放滑出动画，AnimatePresence 播完后才真正从视图移除。
   const handleClearAll = useCallback(() => {
-    clearHistory();
+    if (useConfigStore.getState().config.ui.skipNonEssentialWarnings) {
+      clearHistory();
+      return;
+    }
+    useConfirmDialogStore.getState().openDialog({
+      title: "清空历史任务？",
+      description: "只会移除已结束的任务记录，不会影响正在进行的任务和通知。",
+      confirmLabel: "清空",
+      onConfirm: () => clearHistory(),
+    });
   }, [clearHistory]);
 
   const startPull = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -634,7 +679,11 @@ export function TaskPanel() {
   const activeTasks = tasks.filter((t) => t.status === "pending" || t.status === "running");
   const pausedTasks = tasks.filter((t) => t.status === "paused");
   const completedTasks = tasks.filter(
-    (t) => t.status === "completed" || t.status === "failed" || t.status === "cancelled",
+    (t) =>
+      t.status === "completed" ||
+      t.status === "failed" ||
+      t.status === "cancelled" ||
+      t.status === "interrupted",
   );
 
   const hasClearable = completedTasks.length > 0;
@@ -643,6 +692,7 @@ export function TaskPanel() {
     pausedTasks.length === 0 &&
     systemNotices.length === 0 &&
     !updateDownloading &&
+    !updateInstalled &&
     completedTasks.length === 0;
 
   return (

@@ -57,6 +57,15 @@ export interface ModVersionResult {
     url: string;
     size: number;
     primary: boolean;
+    hashes?: {
+      sha1?: string;
+      sha512?: string;
+    };
+  }[];
+  dependencies?: {
+    versionId?: string | null;
+    projectId?: string | null;
+    dependencyType?: string;
   }[];
 }
 

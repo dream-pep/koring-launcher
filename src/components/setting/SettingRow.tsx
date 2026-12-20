@@ -1,8 +1,19 @@
 import { Typography } from "@heroui/react";
 
-export function SettingRow({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) {
+export function SettingRow({
+  label,
+  desc,
+  children,
+  leading,
+}: {
+  label: string;
+  desc?: string;
+  children?: React.ReactNode;
+  leading?: React.ReactNode;
+}) {
   return (
     <div className="flex items-center justify-between gap-4">
+      {leading}
       <div className="flex-1 min-w-0">
         <Typography.Paragraph className="text-sm font-medium text-foreground">{label}</Typography.Paragraph>
         {desc && (
@@ -11,7 +22,7 @@ export function SettingRow({ label, desc, children }: { label: string; desc?: st
           </Typography.Paragraph>
         )}
       </div>
-      <div className="shrink-0">{children}</div>
+      {children != null && <div className="shrink-0">{children}</div>}
     </div>
   );
 }

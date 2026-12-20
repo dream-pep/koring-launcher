@@ -1,5 +1,5 @@
 import { MessageSquareHeart } from "lucide-react";
-import { PageHeader } from "@/components/setting";
+import { PageHeader, SettingNotice } from "@/components/setting";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
 
 export function FeedbackSetting() {
@@ -8,6 +8,7 @@ export function FeedbackSetting() {
       <PageHeader title="服务与反馈" desc="提交问题反馈、功能建议与联系开发团队" />
 
       <div className="space-y-6">
+        <SettingNotice variant="refactor" />
         <div className="rounded-xl border border-black/[0.06] dark:border-white/[0.07] bg-white/85 dark:bg-black/45 backdrop-blur-[12px] px-5 py-8 flex flex-col items-center text-center gap-3">
           <div className="w-12 h-12 rounded-full bg-foreground/[0.05] dark:bg-white/[0.05] flex items-center justify-center">
             <MessageSquareHeart className="w-6 h-6 text-muted-foreground/60" />

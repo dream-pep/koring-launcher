@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import { onIpcEvent, ipcInvoke } from "@/api/ipc";
-import { isDev } from "@/lib/mode";
 import type {
   Task,
   TaskType,
@@ -38,10 +37,23 @@ function loadHistory(): Task[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.slice(0, MAX_HISTORY).map((task: Task) => ({
-      ...task,
-      logs: Array.isArray(task.logs) ? task.logs.slice(-MAX_PERSISTED_LOGS) : [],
-    }));
+    return parsed.slice(-MAX_HISTORY).map((task: Task) => {
+      const wasActive =
+        task.status === "pending" || task.status === "running" || task.status === "paused";
+      const logs = Array.isArray(task.logs) ? task.logs.slice(-MAX_PERSISTED_LOGS) : [];
+      if (!wasActive) return { ...task, logs };
+      return {
+        ...task,
+        logs: appendLog(logs, {
+          time: Date.now(),
+          level: "warn",
+          message: "上次启动器关闭时任务未完成。"
+        }),
+        status: "interrupted" as const,
+        xmclState: undefined,
+        finishedAt: task.finishedAt ?? Date.now(),
+      };
+    });
   } catch {
     return [];
   }
@@ -49,11 +61,17 @@ function loadHistory(): Task[] {
 
 function saveHistory(tasks: Task[]) {
   try {
-    const completed = tasks
-      .filter((t) => t.status === "completed" || t.status === "failed" || t.status === "cancelled")
-      .slice(0, MAX_HISTORY)
-      .map((t) => (t.logs.length > MAX_PERSISTED_LOGS ? { ...t, logs: t.logs.slice(-MAX_PERSISTED_LOGS) } : t));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(completed));
+    const stored = tasks
+      .filter(
+        (t) =>
+          Boolean(t.executorName) ||
+          (t.status !== "pending" && t.status !== "running" && t.status !== "paused")
+      )
+      .slice(-MAX_HISTORY)
+      .map((t) =>
+        t.logs.length > MAX_PERSISTED_LOGS ? { ...t, logs: t.logs.slice(-MAX_PERSISTED_LOGS) } : t
+      );
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
   } catch {
     /* ignore quota errors */
   }
@@ -206,7 +224,14 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
   isRunning: () => get().tasks.some((t) => t.status === "running" || t.status === "pending"),
   activeTasks: () => get().tasks.filter((t) => t.status === "running" || t.status === "pending"),
-  completedTasks: () => get().tasks.filter((t) => t.status === "completed" || t.status === "failed" || t.status === "cancelled"),
+  completedTasks: () =>
+    get().tasks.filter(
+      (t) =>
+        t.status === "completed" ||
+        t.status === "failed" ||
+        t.status === "cancelled" ||
+        t.status === "interrupted"
+    ),
   pendingCount: () => get().tasks.filter((t) => t.status === "pending").length,
   runningCount: () => get().tasks.filter((t) => t.status === "running").length,
 
@@ -226,6 +251,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       const tasks = [...state.tasks, newTask];
       const localExecutors = new Map(state.localExecutors);
       localExecutors.set(id, executor);
+      saveHistory(tasks);
       return { tasks, localExecutors };
     });
 
@@ -251,27 +277,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     set((state) => ({
       tasks: [...state.tasks, newTask],
     }));
-
-    // In dev mode, main process is not running — fall back to local simulation
-    if (isDev) {
-      const executor: TaskExecutor = async (ctx) => {
-        ctx.addLog("info", `[Dev Fallback] 模拟 @xmcl/task 执行器: ${def.executorName}`);
-        const steps = 20;
-        for (let i = 0; i <= steps; i++) {
-          if (ctx.abortSignal.aborted) throw new Error("已取消");
-          ctx.updateProgress({ current: i, total: steps, stage: `步骤 ${i}/${steps}` });
-          ctx.addLog("info", `进度 ${Math.round((i / steps) * 100)}%`);
-          await new Promise((r) => setTimeout(r, 150));
-        }
-        ctx.addLog("info", "任务完成（Dev 模拟）");
-      };
-
-      const localExecutors = new Map(get().localExecutors);
-      localExecutors.set(id, executor);
-      set({ localExecutors });
-      get()._startLocalTask(id);
-      return id;
-    }
+    saveHistory(get().tasks);
 
     // Listen for main process events
     listenToSidecarEvents(id);
@@ -322,7 +328,8 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
     set((state) => {
       const tasks = state.tasks.map((t) =>
-        t.id === id && (t.status === "pending" || t.status === "running")
+        t.id === id &&
+        (t.status === "pending" || t.status === "running" || t.status === "paused")
           ? { ...t, status: "cancelled" as const, finishedAt: Date.now() }
           : t,
       );
@@ -414,6 +421,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
       get()._startLocalTask(newId);
     } else {
       // Retry IPC task (re-add with same params)
+      if (!original.executorName) return;
       const newId = generateId();
       const newTask: Task = {
         ...original,
@@ -437,7 +445,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         type: original.type,
         title: original.title,
         description: original.description,
-        executorName: original.executorName ?? "sleep",
+        executorName: original.executorName,
         params: original.params ?? {},
       }).catch((err) => {
         set((state) => ({

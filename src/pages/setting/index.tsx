@@ -22,6 +22,7 @@ import {
   Code,
   UserCircle,
   HardDrive,
+  RefreshCw,
 } from "lucide-react";
 import { useRouteStore } from "@/stores/routeStore";
 import { useDeveloperModeStore, refreshDeveloperMode } from "@/stores/developerModeStore";
@@ -32,6 +33,7 @@ import { SettingsAccountCard } from "@/components/account/SettingsAccountCard";
 import { HomeSetting } from "./general/home";
 import { AccountSetting } from "./general/account";
 import { AboutSetting } from "./general/about";
+import { UpdateSetting } from "./general/update";
 import { CopyrightSetting } from "./general/copyright";
 import { StorageSetting } from "./general/storage";
 import { GameSetting } from "./game/game";
@@ -71,6 +73,7 @@ function buildMenuData(
         { key: "account", label: "账户", icon: <UserCircle className={iconCls} />, content: <AccountSetting />, hidden: true },
         { key: "home", label: "主页", icon: <Home className={iconCls} />, content: <HomeSetting onNavigate={switchPage} sharedTransition={selected === "home"} /> },
         { key: "about", label: "关于", icon: <Info className={iconCls} />, content: <AboutSetting sharedTransition={selected === "about"} /> },
+        { key: "update", label: "更新", icon: <RefreshCw className={iconCls} />, content: <UpdateSetting sharedTransition={selected === "update"} /> },
         { key: "copyright", label: "版权", icon: <Copyright className={iconCls} />, content: <CopyrightSetting /> },
         { key: "storage", label: "存储", icon: <HardDrive className={iconCls} />, content: <StorageSetting />, scrollShadow: "end" },
       ],

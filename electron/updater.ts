@@ -244,6 +244,11 @@ class UpdateService {
       this.expectedSize = Number(first?.size ?? 0);
       log.info(`[updater] 可用更新 ${info.version}，期望 sha512=${this.expectedSha512.slice(0, 12)}… size=${this.expectedSize}`);
       this.emit();
+      if (getConfig().update?.autoDownload) {
+        queueMicrotask(() => {
+          void this.download();
+        });
+      }
     });
     autoUpdater.on('update-not-available', () => {
       this.state = 'not-available';

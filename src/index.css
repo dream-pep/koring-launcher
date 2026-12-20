@@ -908,3 +908,64 @@ html[data-transitioning] .silk-snapshot {
   pointer-events: none;
   will-change: transform, opacity;
 }
+
+/* 首页小组件 */
+@keyframes widget-card-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.widget-card-enter {
+  animation: widget-card-in 260ms var(--ease-spring-soft) backwards;
+}
+
+.widget-card-interactive {
+  transition:
+    transform 200ms var(--ease-spring-soft),
+    filter 200ms ease,
+    opacity 160ms ease;
+}
+.widget-card-interactive:hover {
+  z-index: 1;
+  transform: translateY(-2px) scale(1.012);
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.12));
+}
+.widget-card-interactive:active {
+  transform: translateY(0) scale(0.985);
+  transition-duration: 80ms;
+}
+
+@keyframes widget-drop-pulse {
+  0%, 100% { background-color: color-mix(in oklch, var(--primary) 8%, transparent); }
+  50% { background-color: color-mix(in oklch, var(--primary) 16%, transparent); }
+}
+.widget-drop-target {
+  animation: widget-drop-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes widget-drag-lift {
+  from { box-shadow: 0 4px 10px rgb(0 0 0 / 0.08); }
+  to { box-shadow: 0 14px 32px rgb(0 0 0 / 0.22); }
+}
+.widget-drag-preview {
+  animation: widget-drag-lift 140ms ease-out both;
+  will-change: transform, box-shadow;
+}
+
+@keyframes widget-wiggle {
+  0% { transform: rotate(-0.55deg); }
+  50% { transform: rotate(0.55deg); }
+  100% { transform: rotate(-0.55deg); }
+}
+.widget-wiggle {
+  animation: widget-wiggle 260ms ease-in-out infinite;
+  transform-origin: 50% 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .widget-card-enter,
+  .widget-drop-target,
+  .widget-drag-preview,
+  .widget-wiggle {
+    animation: none !important;
+  }
+}
