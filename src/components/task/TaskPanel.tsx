@@ -8,7 +8,7 @@
 // 未经允许的情况下删除此版权头可能会受到民事指控
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { AnimatePresence, MotionConfig, m } from "motion/react";
 import {
@@ -44,6 +44,7 @@ import { useConfirmDialogStore } from "@/stores/confirmDialogStore";
 import { Button } from "@/components/ui/button";
 import { FadeText } from "@/components/ui/fade-text";
 import { TaskCard } from "./TaskCard";
+import type { Task } from "@/types/task";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
@@ -121,6 +122,41 @@ function AnimatedItem({ children, index = 0 }: { children: ReactNode; index?: nu
       {children}
     </m.div>
   );
+}
+
+/**
+ * 任务行：memo 后只有自身任务对象换了引用才重渲染。
+ * 进度推送时只有那一个任务变化，其余行（以及它们 layout 动画的布局测量）全部跳过。
+ * layoutKey 汇总了会改变行高/排列的字段：它一变，所有行照旧一起重渲染，
+ * 保证补位时剩余条目仍能做 position 平滑动画。
+ */
+const TaskItem = memo(function TaskItem({
+  task,
+  index,
+}: {
+  task: Task;
+  index: number;
+  /** 只参与 memo 的浅比较，不在渲染中使用 */
+  layoutKey: string;
+}) {
+  return (
+    <AnimatedItem index={index}>
+      <TaskCard task={task} surface="glass" />
+    </AnimatedItem>
+  );
+});
+
+/** 面板未挂载时使用的空任务列表（固定引用，任务进度推送不会唤醒已关闭的面板） */
+const NO_TASKS: Task[] = [];
+
+/** 会影响任务行高度或分组的字段（日志条数只计到日志区被 max-height 封顶为止） */
+function taskLayoutKey(tasks: Task[]): string {
+  return tasks
+    .map((t) => {
+      const progressLine = t.progress && (t.progress.stage || t.progress.total > 0) ? t.progress.stage || "#" : "";
+      return `${t.id}:${t.status}:${t.xmclPath ? 1 : 0}:${progressLine}:${Math.min(t.logs.length, 12)}`;
+    })
+    .join("|");
 }
 
 // 系统通知卡片（通知 v2）
@@ -439,7 +475,6 @@ export function TaskPanel() {
   const closePanel = useTaskPanelStore((s) => s.closePanel);
   const reduceMotion = useA11yStore((s) => s.reduceMotion);
 
-  const tasks = useTaskStore((s) => s.tasks);
   const clearHistory = useTaskStore((s) => s.clearHistory);
 
   const notificationRecords = useNotificationStore((s) => s.items);
@@ -452,6 +487,8 @@ export function TaskPanel() {
 
   const panelRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(open);
+  // 只在面板挂载（打开或正在滑出）期间订阅任务列表；收起后进度推送不再让面板重渲染
+  const tasks = useTaskStore((s) => (mounted ? s.tasks : NO_TASKS));
   const [visible, setVisible] = useState(false);
   // 历史任务记录默认折叠；每次打开面板都回到折叠态
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -686,6 +723,8 @@ export function TaskPanel() {
       t.status === "interrupted",
   );
 
+  const layoutKey = taskLayoutKey(tasks);
+
   const hasClearable = completedTasks.length > 0;
   const isEmpty =
     activeTasks.length === 0 &&
@@ -815,9 +854,7 @@ export function TaskPanel() {
                     <SectionHeader title="进行中" count={activeTasks.length} />
                     <AnimatePresence initial={false}>
                       {activeTasks.map((t, i) => (
-                        <AnimatedItem key={t.id} index={i}>
-                          <TaskCard task={t} surface="glass" />
-                        </AnimatedItem>
+                        <TaskItem key={t.id} task={t} index={i} layoutKey={layoutKey} />
                       ))}
                     </AnimatePresence>
                   </m.section>
@@ -837,9 +874,7 @@ export function TaskPanel() {
                     <SectionHeader title="已暂停" tone="amber" count={pausedTasks.length} />
                     <AnimatePresence initial={false}>
                       {pausedTasks.map((t, i) => (
-                        <AnimatedItem key={t.id} index={i}>
-                          <TaskCard task={t} surface="glass" />
-                        </AnimatedItem>
+                        <TaskItem key={t.id} task={t} index={i} layoutKey={layoutKey} />
                       ))}
                     </AnimatePresence>
                   </m.section>
@@ -915,9 +950,7 @@ export function TaskPanel() {
                         >
                           <AnimatePresence initial={false}>
                             {completedTasks.map((t, i) => (
-                              <AnimatedItem key={t.id} index={i}>
-                                <TaskCard task={t} surface="glass" />
-                              </AnimatedItem>
+                              <TaskItem key={t.id} task={t} index={i} layoutKey={layoutKey} />
                             ))}
                           </AnimatePresence>
                         </m.div>
