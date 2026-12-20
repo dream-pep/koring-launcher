@@ -359,7 +359,8 @@ app.whenReady().then(() => {
   // 图片缓存自动清理（无开关）：启动 5 秒后删一次超过 7 天未使用的缓存，之后每 12 小时一次
   startImageCacheAutoSweep();
 
-  // 陶瓦联机：仅在 KoringDevice 服务开启时检查联机组件并拉起本地服务
+  // 陶瓦联机：仅在 KoringDevice 服务开启时登记按需启动（不在此处安装/拉起本地服务，
+  // 首次打开联机相关页面时再启动；未安装时 30 秒后后台预下载组件）
   // （关闭服务后 Koring Link 不可用；失败只记日志，不影响启动器启动）
   if (isKoringDeviceServiceEnabled()) {
     void terracottaService.ensureReady().catch((e) => {
