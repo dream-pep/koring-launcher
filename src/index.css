@@ -9,15 +9,36 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * 阿里妈妈方圆体：原为 4 MB 的可变字体（wght 200–700、BEVL 1–100），但这里 font-weight 固定 650
+ * （浏览器会把 wght 轴钳到 650），全局 font-variation-settings "BEVL" 0 也会被钳到最小值 1。
+ * 因此直接用 fontTools 生成 wght=650 / BEVL=1 的静态实例（woff2，约 0.8 MB），渲染结果不变。
+ */
 @font-face {
   font-family: 'Alimama FangYuanTi VF-SemiBold-Square';
-  src: url('/alimama.woff') format('woff');
+  src: url('/alimama-650.woff2') format('woff2');
   font-weight: 650;
   font-stretch: condensed;
   font-display: swap;
   font-style: normal;
-  /* 可变字体参数：Bevel 轴设为 0（未指定的轴仍由 font-weight 等标准属性控制） */
-  font-variation-settings: "BEVL" 0;
+}
+
+/*
+ * Tailwind 预检把 pre 的 font-variation-settings 重置为 normal，原可变字体在 `pre.font-sans`
+ * （协议全文）里取 BEVL 默认值 100（圆角造型）。静态实例无法再随轴变化，
+ * 这里单独给它一个 wght=650 / BEVL=100 的静态实例，保持原样；只有打开这类页面时才会加载。
+ */
+@font-face {
+  font-family: 'Alimama FangYuanTi VF-SemiBold-Round';
+  src: url('/alimama-650-round.woff2') format('woff2');
+  font-weight: 650;
+  font-stretch: condensed;
+  font-display: block;
+  font-style: normal;
+}
+
+pre.font-sans {
+  font-family: 'Alimama FangYuanTi VF-SemiBold-Round', 'Inter Variable', sans-serif;
 }
 
 @theme inline {
