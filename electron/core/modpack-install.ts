@@ -117,8 +117,18 @@ async function extractOverrides(
     },
   });
 
+  // 说明：每批调用 unzipSync 只会遍历中央目录做过滤，真正解压的只有本批条目，
+  // 所以额外开销是「批数 × 条目数」次名字比较，不是重复解压整个包。
+  // 批大小按条目头里声明的解压后大小估算；声明值不可信时单批可能超出预算，
+  // 但不会比旧实现（一次解压整个包）占用更多内存。
   for (const prefix of prefixes) {
-    const wanted = listed.filter((entry) => entry.name.startsWith(prefix) && !entry.name.endsWith('/'));
+    // 同名条目只处理一次：与旧实现一致，按首次出现的位置写出、内容取最后一个同名条目
+    const seen = new Set<string>();
+    const wanted = listed.filter((entry) => {
+      if (!entry.name.startsWith(prefix) || entry.name.endsWith('/') || seen.has(entry.name)) return false;
+      seen.add(entry.name);
+      return true;
+    });
     let index = 0;
     while (index < wanted.length) {
       const batch = new Set<string>();
