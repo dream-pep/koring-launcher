@@ -32,6 +32,7 @@ import {
 import { discoverGameFolders, inspectGameFolder, normalizeGameFolder } from '../core/game-folder';
 import type { DownloadSettings } from '../core/download-options';
 import { resolveGamePath } from '../core/paths';
+import { handleResult } from './ipc-result';
 
 const { ipcMain } = electron;
 
@@ -74,7 +75,7 @@ export function registerInstanceHandlers(win: WinRef) {
     return { requestId };
   }
 
-  ipcMain.handle('instance:create', async (_event, payload: {
+  handleResult('instance:create', async (payload: {
     name: string;
     gamePath: string;
     runtime: InstanceRuntime;
@@ -89,124 +90,74 @@ export function registerInstanceHandlers(win: WinRef) {
     resourcePath?: string;
     importMode?: ImportMode;
   }) => {
-    try {
-      const data = await createInstance(payload.name, resolveGamePath(payload.gamePath), payload.runtime, {
-        author: payload.author,
-        description: payload.description,
-        java: payload.java,
-        minMemory: payload.minMemory,
-        maxMemory: payload.maxMemory,
-        vmOptions: payload.vmOptions,
-        mcOptions: payload.mcOptions,
-        launchVersion: payload.launchVersion,
-        resourcePath: payload.resourcePath ? resolveGamePath(payload.resourcePath) : undefined,
-        importMode: payload.importMode,
-      });
-      return ok(data);
-    } catch (e: unknown) {
-      return fail(e);
-    }
+    return await createInstance(payload.name, resolveGamePath(payload.gamePath), payload.runtime, {
+      author: payload.author,
+      description: payload.description,
+      java: payload.java,
+      minMemory: payload.minMemory,
+      maxMemory: payload.maxMemory,
+      vmOptions: payload.vmOptions,
+      mcOptions: payload.mcOptions,
+      launchVersion: payload.launchVersion,
+      resourcePath: payload.resourcePath ? resolveGamePath(payload.resourcePath) : undefined,
+      importMode: payload.importMode,
+    });
   });
 
-  ipcMain.handle('instance:list', async (_event, payload: { gamePath: string }) => {
-    try {
-      return ok(await listInstances(resolveGamePath(payload.gamePath)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:list', async (payload: { gamePath: string }) =>
+    listInstances(resolveGamePath(payload.gamePath)));
 
-  ipcMain.handle('instance:info', async (_event, payload: { name: string; gamePath: string }) => {
-    try {
-      return ok(await getInstanceInfo(payload.name, resolveGamePath(payload.gamePath)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:info', async (payload: { name: string; gamePath: string }) =>
+    getInstanceInfo(payload.name, resolveGamePath(payload.gamePath)));
 
-  ipcMain.handle('instance:delete', async (_event, payload: { name: string; gamePath: string }) => {
-    try {
-      return ok(await deleteInstance(payload.name, resolveGamePath(payload.gamePath)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:delete', async (payload: { name: string; gamePath: string }) =>
+    deleteInstance(payload.name, resolveGamePath(payload.gamePath)));
 
-  ipcMain.handle('instance:update', async (_event, payload: {
+  handleResult('instance:update', async (payload: {
     name: string;
     gamePath: string;
     patch: Partial<Omit<InstanceConfig, 'name' | 'creationDate'>>;
   }) => {
-    try {
-      const patch = { ...payload.patch };
-      if (patch.resourcePath) patch.resourcePath = resolveGamePath(patch.resourcePath);
-      return ok(updateInstance(payload.name, resolveGamePath(payload.gamePath), patch));
-    } catch (e: unknown) {
-      return fail(e);
-    }
+    const patch = { ...payload.patch };
+    if (patch.resourcePath) patch.resourcePath = resolveGamePath(patch.resourcePath);
+    return updateInstance(payload.name, resolveGamePath(payload.gamePath), patch);
   });
 
   // 图标：读 / 设 / 清（图标文件放在实例目录，logo.png 优先）
-  ipcMain.handle('instance:icon', async (_event, payload: { name: string; gamePath: string }) => {
-    try {
-      return ok(readInstanceIcon(payload.name, resolveGamePath(payload.gamePath)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:icon', async (payload: { name: string; gamePath: string }) =>
+    readInstanceIcon(payload.name, resolveGamePath(payload.gamePath)));
 
-  ipcMain.handle('instance:set-icon', async (_event, payload: {
+  handleResult('instance:set-icon', async (payload: {
     name: string;
     gamePath: string;
     sourcePath: string;
-  }) => {
-    try {
-      return ok(setInstanceIcon(payload.name, resolveGamePath(payload.gamePath), payload.sourcePath));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  }) => setInstanceIcon(payload.name, resolveGamePath(payload.gamePath), payload.sourcePath));
 
-  ipcMain.handle('instance:reset-icon', async (_event, payload: { name: string; gamePath: string }) => {
-    try {
-      return ok(clearInstanceIcon(payload.name, resolveGamePath(payload.gamePath)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:reset-icon', async (payload: { name: string; gamePath: string }) =>
+    clearInstanceIcon(payload.name, resolveGamePath(payload.gamePath)));
 
   // 安装：首次安装（原版 + 加载器 + 依赖）
-  ipcMain.handle('instance:install', async (_event, payload: {
+  handleResult('instance:install', async (payload: {
     name: string;
     gamePath: string;
     download?: DownloadSettings;
   }) => {
-    try {
-      const gamePath = resolveGamePath(payload.gamePath);
-      const data = runAsyncInstall('install', (onProgress) =>
-        installInstanceGame(payload.name, gamePath, { onProgress }, payload.download)
-      );
-      return ok(data);
-    } catch (e: unknown) {
-      return fail(e);
-    }
+    const gamePath = resolveGamePath(payload.gamePath);
+    return runAsyncInstall('install', (onProgress) =>
+      installInstanceGame(payload.name, gamePath, { onProgress }, payload.download)
+    );
   });
 
   // 修复：按缺失内容补齐版本 / 加载器 / 依赖库
-  ipcMain.handle('instance:repair', async (_event, payload: {
+  handleResult('instance:repair', async (payload: {
     name: string;
     gamePath: string;
     download?: DownloadSettings;
   }) => {
-    try {
-      const gamePath = resolveGamePath(payload.gamePath);
-      const data = runAsyncInstall('repair', (onProgress) =>
-        repairInstance(payload.name, gamePath, { onProgress }, payload.download)
-      );
-      return ok(data);
-    } catch (e: unknown) {
-      return fail(e);
-    }
+    const gamePath = resolveGamePath(payload.gamePath);
+    return runAsyncInstall('repair', (onProgress) =>
+      repairInstance(payload.name, gamePath, { onProgress }, payload.download)
+    );
   });
 
   /**
@@ -248,26 +199,16 @@ export function registerInstanceHandlers(win: WinRef) {
     }
   });
 
-  ipcMain.handle('instance:diagnose', async (_event, payload: { name: string; gamePath: string }) => {
-    try {
-      return ok(await diagnoseInstance(payload.name, resolveGamePath(payload.gamePath)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:diagnose', async (payload: { name: string; gamePath: string }) =>
+    diagnoseInstance(payload.name, resolveGamePath(payload.gamePath)));
 
   /**
    * 深度校验实例文件（大小 / SHA1，只读）。
    * 启动流水线的「核验」阶段用它发现「文件存在但已损坏」的情况，
    * 再交给 repairInstance 重新下载。
    */
-  ipcMain.handle('instance:verify', async (_event, payload: { name: string; gamePath: string }) => {
-    try {
-      return ok(verifyInstance(payload.name, resolveGamePath(payload.gamePath)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:verify', async (payload: { name: string; gamePath: string }) =>
+    verifyInstance(payload.name, resolveGamePath(payload.gamePath)));
 
   /**
    * 启动环境体检（不抛错）：返回实际启动版本、资源根、游戏根与依赖状态。
@@ -288,125 +229,61 @@ export function registerInstanceHandlers(win: WinRef) {
    * 实例名预检：格式（非法字符 / 保留名 / 长度）+ 目录占用（含大小写冲突）。
    * 供安装表单实时校验，避免提交后才失败。
    */
-  ipcMain.handle('instance:check', async (_event, payload: { name: string; gamePath: string }) => {
-    try {
-      return ok(checkInstanceName(payload.name, payload.gamePath));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:check', async (payload: { name: string; gamePath: string }) =>
+    checkInstanceName(payload.name, payload.gamePath));
 
   /** 所有可用安装位置（默认目录 + 已添加的游戏目录） */
-  ipcMain.handle('instance:locations', async () => {
-    try {
-      return ok(listInstallLocations());
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:locations', async () => listInstallLocations());
 
   /** 跨安装位置聚合实例列表（每条带所属 gamePath / 位置名） */
-  ipcMain.handle('instance:list-all', async () => {
-    try {
-      return ok(listAllInstances());
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:list-all', async () => listAllInstances());
 
   // 版本列表 APIs
-  ipcMain.handle('instance:version-list', async (_event, payload: { type?: string }) => {
-    try {
-      return ok(await getMinecraftVersionList(payload?.type));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:version-list', async (payload: { type?: string }) =>
+    getMinecraftVersionList(payload?.type));
 
-  ipcMain.handle('instance:forge-version-list', async (_event, payload: { mcVersion?: string }) => {
-    try {
-      return ok(await getForgeVersionList(payload?.mcVersion));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:forge-version-list', async (payload: { mcVersion?: string }) =>
+    getForgeVersionList(payload?.mcVersion));
 
-  ipcMain.handle('instance:fabric-version-list', async (_event, payload: { mcVersion?: string }) => {
-    try {
-      return ok(await getFabricVersionList(payload?.mcVersion));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:fabric-version-list', async (payload: { mcVersion?: string }) =>
+    getFabricVersionList(payload?.mcVersion));
 
-  ipcMain.handle('instance:quilt-version-list', async (_event, payload: { mcVersion?: string }) => {
-    try {
-      return ok(await getQuiltVersionList(payload?.mcVersion));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:quilt-version-list', async (payload: { mcVersion?: string }) =>
+    getQuiltVersionList(payload?.mcVersion));
 
-  ipcMain.handle('instance:neoforge-version-list', async (_event, payload: { mcVersion?: string }) => {
-    try {
-      return ok(await getNeoForgeVersionList(payload?.mcVersion));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:neoforge-version-list', async (payload: { mcVersion?: string }) =>
+    getNeoForgeVersionList(payload?.mcVersion));
 
   /** 加载器目录：类型 / 是否可用 / 版本列表 / 默认版本，供安装表单一次拿到 */
-  ipcMain.handle('instance:loader-catalog', async (_event, payload: { mcVersion?: string }) => {
-    try {
-      return ok(await getLoaderCatalog(payload?.mcVersion));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:loader-catalog', async (payload: { mcVersion?: string }) =>
+    getLoaderCatalog(payload?.mcVersion));
 
   // 读取某个版本 JSON 中实际声明的加载器
-  ipcMain.handle('instance:version-loaders', async (_event, payload: { gamePath: string; versionId: string }) => {
-    try {
-      return ok(inspectVersionLoaders(resolveGamePath(payload.gamePath), payload.versionId));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:version-loaders', async (payload: { gamePath: string; versionId: string }) =>
+    inspectVersionLoaders(resolveGamePath(payload.gamePath), payload.versionId));
 
   // 扫描游戏目录中的已安装版本
-  ipcMain.handle('instance:scan-dir', async (_event, payload: { gamePath: string }) => {
-    try {
-      const gamePath = resolveGamePath(payload.gamePath);
-      return ok({ versions: scanGameDirectories(gamePath), folder: inspectGameFolder(gamePath) });
-    } catch (e: unknown) {
-      return fail(e);
-    }
+  handleResult('instance:scan-dir', async (payload: { gamePath: string }) => {
+    const gamePath = resolveGamePath(payload.gamePath);
+    return { versions: scanGameDirectories(gamePath), folder: inspectGameFolder(gamePath) };
   });
 
   // 识别用户选择的任意目录（.minecraft / versions / 版本目录 / 实例目录）
-  ipcMain.handle('instance:inspect-dir', async (_event, payload: { folderPath: string }) => {
-    try {
-      const folderPath = resolveGamePath(payload.folderPath);
-      const normalized = normalizeGameFolder(folderPath);
-      const info = inspectGameFolder(folderPath);
-      return ok({ normalized, info });
-    } catch (e: unknown) {
-      return fail(e);
-    }
+  handleResult('instance:inspect-dir', async (payload: { folderPath: string }) => {
+    const folderPath = resolveGamePath(payload.folderPath);
+    const normalized = normalizeGameFolder(folderPath);
+    const info = inspectGameFolder(folderPath);
+    return { normalized, info };
   });
 
   // 自动搜索本机常见位置的游戏目录
-  ipcMain.handle('instance:discover-dirs', async (_event, payload: { extraPaths?: string[] } = {}) => {
-    try {
-      const extraPaths = (payload?.extraPaths ?? []).map((item) => resolveGamePath(item));
-      return ok(discoverGameFolders(extraPaths));
-    } catch (e: unknown) {
-      return fail(e);
-    }
+  handleResult('instance:discover-dirs', async (payload: { extraPaths?: string[] } = {}) => {
+    const extraPaths = (payload?.extraPaths ?? []).map((item) => resolveGamePath(item));
+    return discoverGameFolders(extraPaths);
   });
 
   // 从已安装版本导入实例
-  ipcMain.handle('instance:import', async (_event, payload: {
+  handleResult('instance:import', async (payload: {
     name: string;
     gamePath: string;
     versionId: string;
@@ -419,23 +296,18 @@ export function registerInstanceHandlers(win: WinRef) {
     /** reference：保留在原目录引用启动；copy：复制版本文件并链接共享 libraries/assets */
     mode?: ImportMode;
   }) => {
-    try {
-      const data = await importExistingInstance(
-        payload.name,
-        resolveGamePath(payload.gamePath),
-        payload.versionId,
-        {
-          description: payload.description,
-          java: payload.java,
-          minMemory: payload.minMemory,
-          maxMemory: payload.maxMemory,
-          sourceGamePath: payload.sourceGamePath ? resolveGamePath(payload.sourceGamePath) : undefined,
-          mode: payload.mode,
-        }
-      );
-      return ok(data);
-    } catch (e: unknown) {
-      return fail(e);
-    }
+    return await importExistingInstance(
+      payload.name,
+      resolveGamePath(payload.gamePath),
+      payload.versionId,
+      {
+        description: payload.description,
+        java: payload.java,
+        minMemory: payload.minMemory,
+        maxMemory: payload.maxMemory,
+        sourceGamePath: payload.sourceGamePath ? resolveGamePath(payload.sourceGamePath) : undefined,
+        mode: payload.mode,
+      }
+    );
   });
 }

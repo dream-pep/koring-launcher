@@ -14,6 +14,7 @@ import {
   isKoringDeviceServiceEnabled,
 } from '../core/koring-device';
 import { createLogger } from '../core/logger';
+import { handleResult } from './ipc-result';
 
 const log = createLogger('koring-auth');
 
@@ -25,14 +26,9 @@ function requireKoringDevice(): void {
 }
 
 export function registerKoringAuthHandlers() {
-  ipcMain.handle('koring-auth:request-device-code', async () => {
-    try {
-      requireKoringDevice();
-      const result = await requestDeviceCode();
-      return { success: true, data: result, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: e instanceof Error ? e.message : String(e) };
-    }
+  handleResult('koring-auth:request-device-code', async () => {
+    requireKoringDevice();
+    return await requestDeviceCode();
   });
 
   ipcMain.handle('koring-auth:poll-token', async (_event, deviceCode: string) => {
@@ -47,17 +43,13 @@ export function registerKoringAuthHandlers() {
     }
   });
 
-  ipcMain.handle('koring-auth:refresh', async () => {
-    try {
-      const stored = readKoringAuth();
-      if (!stored?.refresh_token) throw new Error('No refresh token');
-      const result = await refreshAccessToken(stored.refresh_token);
-      const user = saveKoringAuth(result);
-      return { success: true, data: { user }, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('koring-auth:refresh', async () => {
+    const stored = readKoringAuth();
+    if (!stored?.refresh_token) throw new Error('No refresh token');
+    const result = await refreshAccessToken(stored.refresh_token);
+    const user = saveKoringAuth(result);
+    return { user };
+  }, String);
 
   /**
    * 只返回渲染端展示所需的资料（user / expires_at）。
@@ -84,21 +76,12 @@ export function registerKoringAuthHandlers() {
    * 校验登录是否仍然有效（创建房间前调用）。
    * 会用 refresh_token 换新令牌：成功即视为有效，并顺带把新令牌写回加密存储。
    */
-  ipcMain.handle('koring-auth:validate', async () => {
-    try {
-      const result = await validateKoringAuth();
-      return { success: true, data: result, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: e instanceof Error ? e.message : String(e) };
-    }
+  handleResult('koring-auth:validate', async () => {
+    return await validateKoringAuth();
   });
 
-  ipcMain.handle('koring-auth:logout', () => {
-    try {
-      deleteKoringAuth();
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('koring-auth:logout', () => {
+    deleteKoringAuth();
+    return null;
+  }, String);
 }

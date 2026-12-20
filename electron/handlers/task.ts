@@ -11,6 +11,7 @@
 import electron from 'electron';
 import { CancelledError, type Task } from '@xmcl/task';
 import { createXmclTask, stageFromPath, type TaskHooks } from '../core/task';
+import { handleResult } from './ipc-result';
 
 const { ipcMain } = electron;
 
@@ -79,41 +80,29 @@ export function registerTaskHandlers(win: WinRef) {
   });
 
   // 取消任务：调用 @xmcl/task 的 cancel()，取消信号沿任务树向下传播
-  ipcMain.handle('task:cancel', async (_event, payload: { taskId: string }) => {
-    try {
-      const xmclTask = runningTasks.get(payload.taskId);
-      if (xmclTask) {
-        await xmclTask.cancel();
-      }
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
+  handleResult('task:cancel', async (payload: { taskId: string }) => {
+    const xmclTask = runningTasks.get(payload.taskId);
+    if (xmclTask) {
+      await xmclTask.cancel();
     }
-  });
+    return null;
+  }, String);
 
   // 暂停任务：@xmcl/task 原生 Paused 状态
-  ipcMain.handle('task:pause', async (_event, payload: { taskId: string }) => {
-    try {
-      const xmclTask = runningTasks.get(payload.taskId);
-      if (xmclTask) {
-        await xmclTask.pause();
-      }
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
+  handleResult('task:pause', async (payload: { taskId: string }) => {
+    const xmclTask = runningTasks.get(payload.taskId);
+    if (xmclTask) {
+      await xmclTask.pause();
     }
-  });
+    return null;
+  }, String);
 
   // 恢复任务：从 Paused 状态恢复
-  ipcMain.handle('task:resume', async (_event, payload: { taskId: string }) => {
-    try {
-      const xmclTask = runningTasks.get(payload.taskId);
-      if (xmclTask) {
-        await xmclTask.resume();
-      }
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
+  handleResult('task:resume', async (payload: { taskId: string }) => {
+    const xmclTask = runningTasks.get(payload.taskId);
+    if (xmclTask) {
+      await xmclTask.resume();
     }
-  });
+    return null;
+  }, String);
 }

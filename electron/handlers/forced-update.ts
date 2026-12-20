@@ -1,7 +1,6 @@
 import electron from 'electron';
 import { forcedUpdateService } from '../core/forced-update';
-
-const { ipcMain } = electron;
+import { handleResult } from './ipc-result';
 
 /**
  * 强制升级（强下载版本页面）IPC handler。
@@ -18,29 +17,13 @@ export function registerForcedUpdateHandlers() {
     }
   });
 
-  ipcMain.handle('forced-update:prepare', async (_event, payload?: { targetVersion?: string }) => {
-    try {
-      const data = await forcedUpdateService.prepare(payload?.targetVersion);
-      return { success: true, data, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('forced-update:prepare', async (payload?: { targetVersion?: string }) => {
+    return await forcedUpdateService.prepare(payload?.targetVersion);
+  }, String);
 
-  ipcMain.handle('forced-update:install', async () => {
-    try {
-      const data = await forcedUpdateService.install();
-      return { success: true, data, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('forced-update:install', async () => {
+    return await forcedUpdateService.install();
+  }, String);
 
-  ipcMain.handle('forced-update:getState', () => {
-    try {
-      return { success: true, data: forcedUpdateService.getStatus(), error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('forced-update:getState', () => forcedUpdateService.getStatus(), String);
 }

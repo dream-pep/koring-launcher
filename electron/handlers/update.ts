@@ -1,7 +1,6 @@
 import electron from 'electron';
 import { updateService } from '../updater';
-
-const { ipcMain } = electron;
+import { handleResult } from './ipc-result';
 
 /**
  * 更新 IPC handler。
@@ -17,133 +16,65 @@ export function registerUpdateHandlers() {
     }
   });
 
-  ipcMain.handle('update:check', async (_event, payload?: { manual?: boolean; targetVersion?: string }) => {
-    try {
-      const state = await updateService.check(payload?.manual === true, payload?.targetVersion);
-      return { success: true, data: state, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:check', async (payload?: { manual?: boolean; targetVersion?: string }) => {
+    return await updateService.check(payload?.manual === true, payload?.targetVersion);
+  }, String);
 
-  ipcMain.handle('update:download', async () => {
-    try {
-      await updateService.download();
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:download', async () => {
+    await updateService.download();
+    return null;
+  }, String);
 
-  ipcMain.handle('update:pause', () => {
-    try {
-      updateService.pause();
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:pause', () => {
+    updateService.pause();
+    return null;
+  }, String);
 
-  ipcMain.handle('update:resume', async () => {
-    try {
-      await updateService.download(); // paused → download() 即继续
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:resume', async () => {
+    await updateService.download(); // paused → download() 即继续
+    return null;
+  }, String);
 
-  ipcMain.handle('update:cancel', () => {
-    try {
-      updateService.cancel();
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:cancel', () => {
+    updateService.cancel();
+    return null;
+  }, String);
 
-  ipcMain.handle('update:quitAndInstall', async () => {
-    try {
-      // 未核验通过时内部会先弹确认框（继续安装 / 取消并删除安装包）
-      await updateService.quitAndInstall();
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:quitAndInstall', async () => {
+    // 未核验通过时内部会先弹确认框（继续安装 / 取消并删除安装包）
+    await updateService.quitAndInstall();
+    return null;
+  }, String);
 
-  ipcMain.handle('update:getState', () => {
-    try {
-      return { success: true, data: updateService.getState(), error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:getState', () => updateService.getState(), String);
 
   // 读取发布说明（release-notes.md 附件，原始 Markdown；GitHub 优先 + 加速源兜底）
-  ipcMain.handle('update:getReleaseNotes', async (_event, payload?: { tag?: string }) => {
-    try {
-      const data = await updateService.getReleaseNotes(payload?.tag);
-      return { success: true, data, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:getReleaseNotes', async (payload?: { tag?: string }) => {
+    return await updateService.getReleaseNotes(payload?.tag);
+  }, String);
 
   // 更新通道定义列表（woker/runner…，UI 动态渲染）
-  ipcMain.handle('update:getChannels', () => {
-    try {
-      return { success: true, data: updateService.getChannels(), error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:getChannels', () => updateService.getChannels(), String);
 
   // 切换更新通道（持久化并立即生效）
-  ipcMain.handle('update:setChannel', (_event, payload?: { channel?: string }) => {
-    try {
-      const state = updateService.setChannel(payload?.channel ?? '');
-      return { success: true, data: state, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:setChannel', (payload?: { channel?: string }) => {
+    return updateService.setChannel(payload?.channel ?? '');
+  }, String);
 
   // 更新来源偏好：account（Account 优先，失败回落 GitHub）/ github
-  ipcMain.handle('update:getSourcePreference', () => {
-    try {
-      return { success: true, data: updateService.getSourcePreference(), error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:getSourcePreference', () => updateService.getSourcePreference(), String);
 
-  ipcMain.handle('update:setSourcePreference', (_event, payload?: { preference?: string }) => {
-    try {
-      const state = updateService.setSourcePreference(payload?.preference ?? '');
-      return { success: true, data: state, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:setSourcePreference', (payload?: { preference?: string }) => {
+    return updateService.setSourcePreference(payload?.preference ?? '');
+  }, String);
 
   // 开发者工具：设置测试版本号（覆盖当前识别版本）
-  ipcMain.handle('update:setTestVersion', (_event, payload?: { version?: string }) => {
-    try {
-      const state = updateService.setTestVersion(payload?.version ?? '');
-      return { success: true, data: state, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:setTestVersion', (payload?: { version?: string }) => {
+    return updateService.setTestVersion(payload?.version ?? '');
+  }, String);
 
   // 开发者工具：版本比对（semver）
-  ipcMain.handle('update:compareVersions', (_event, payload?: { a?: string; b?: string }) => {
-    try {
-      const data = updateService.compareVersions(payload?.a ?? '', payload?.b ?? '');
-      return { success: true, data, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('update:compareVersions', (payload?: { a?: string; b?: string }) => {
+    return updateService.compareVersions(payload?.a ?? '', payload?.b ?? '');
+  }, String);
 }
