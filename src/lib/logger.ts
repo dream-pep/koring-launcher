@@ -10,6 +10,7 @@
 
 import { useConfigStore } from "@/stores/configStore";
 import type { LogLevel } from "@shared/logger";
+import { redactForLog, redactText } from "@shared/redact";
 export type { LogLevel } from "@shared/logger";
 
 export interface RendererLogger {
@@ -43,7 +44,10 @@ function isDebugMode(): boolean {
 }
 
 function emit(scope: string, level: LogLevel, msg: string, args: unknown[]): void {
-  const text = args.length ? `${msg} ${args.map(serialize).join(" ")}` : msg;
+  // 隐私审查：控制台与转发给主进程的内容都先脱敏（令牌、密钥不出现在 DevTools / 日志文件）
+  const text = args.length
+    ? `${redactText(msg)} ${args.map((a) => serialize(redactForLog(a))).join(" ")}`
+    : redactText(msg);
   const line = `[${scope}][${level.toUpperCase()}] ${text}`;
   const debugOn = isDebugMode();
 

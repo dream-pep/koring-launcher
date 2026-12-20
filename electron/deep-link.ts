@@ -82,9 +82,9 @@ export function dispatchDeepLink(payload: DeepLinkPayload, winRef: WindowRef): v
   if (isRendererReady(winRef)) {
     winRef.mainWindow?.webContents.send(DEEP_LINK_ROOM_JOIN_CHANNEL, payload);
     focusMainWindow(winRef);
-    log.info(`深链已投递：${payload.type} code=${payload.code}`);
+    log.info(`深链已投递：${payload.type}（房间码不落日志）`);
   } else {
-    log.info(`深链已排队（窗口未就绪）：${payload.type} code=${payload.code}`);
+    log.info(`深链已排队（窗口未就绪）：${payload.type}（房间码不落日志）`);
   }
 }
 
