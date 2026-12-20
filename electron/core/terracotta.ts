@@ -505,6 +505,11 @@ export class TerracottaService {
   private lastStatusJson = '';
   private lastStatusAt = 0;
 
+  /** 二进制定位结果缓存（configured 为计算时的自定义路径；路径变化 / 安装 / 清除时失效） */
+  private binaryCache: { configured: string; path: string; source: TcBinaryInfo['source'] } | null = null;
+  /** 已告警过的不可用自定义路径（同一路径只 warn 一次） */
+  private warnedBinaryPath = '';
+
   /** 由 IPC handler 在注册时注入广播函数 */
   setBroadcaster(broadcaster: TcBroadcaster | null): void {
     this.broadcaster = broadcaster;
@@ -571,17 +576,41 @@ export class TerracottaService {
    * 4. userData/terracotta（运行时下载）
    */
   private resolveBinary(): { path: string; source: TcBinaryInfo['source'] } {
+    // 轮询每次广播都会取二进制信息：命中缓存时不碰文件系统
     const configured = (getConfig().network.terracotta?.binaryPath ?? '').trim();
+    const cached = this.binaryCache;
+    if (cached && cached.configured === configured) {
+      return { path: cached.path, source: cached.source };
+    }
+    const resolved = this.scanBinary(configured);
+    this.binaryCache = { configured, ...resolved };
+    return resolved;
+  }
+
+  /** 让二进制定位缓存失效（安装完成 / 清除自定义路径 / 启动前 / 渲染端主动查询时调用） */
+  private invalidateBinaryCache(): void {
+    this.binaryCache = null;
+  }
+
+  /** 实际扫描文件系统定位二进制（见 resolveBinary 的优先级说明） */
+  private scanBinary(configured: string): { path: string; source: TcBinaryInfo['source'] } {
     if (configured) {
       const stat = safeStat(configured);
       if (stat?.isFile() && isUsableBinary(configured)) {
+        this.warnedBinaryPath = '';
         return { path: configured, source: 'custom' };
       }
       if (stat?.isDirectory()) {
         const found = findExecutableIn(configured);
-        if (found) return { path: found, source: 'custom' };
+        if (found) {
+          this.warnedBinaryPath = '';
+          return { path: found, source: 'custom' };
+        }
       }
-      log.warn(`[terracotta] 自定义二进制不可用，回退自动定位：${configured}`);
+      if (this.warnedBinaryPath !== configured) {
+        this.warnedBinaryPath = configured;
+        log.warn(`[terracotta] 自定义二进制不可用，回退自动定位：${configured}`);
+      }
     }
 
     const candidates: { dir: string; source: TcBinaryInfo['source'] }[] = [];
@@ -690,6 +719,7 @@ export class TerracottaService {
       if (fs.existsSync(targetDir)) fs.rmSync(targetDir, { recursive: true, force: true });
       fs.mkdirSync(path.dirname(targetDir), { recursive: true });
       fs.renameSync(tmpDir, targetDir);
+      this.invalidateBinaryCache();
       log.info(`[terracotta] 安装完成：${targetDir}（${versionTag}）`);
 
       this.setInstall(
@@ -710,6 +740,8 @@ export class TerracottaService {
       this.setInstall({ active: false, stage: 'error', percent: 0, message }, true);
       this.emitStatus(true);
     } finally {
+      // 旧目录可能已被删除（替换中途失败）：无论成败都重新定位一次
+      this.invalidateBinaryCache();
       // 失败/中断留下的临时目录清掉；成功时 tmpDir 已被 rename，不再存在
       try {
         if (fs.existsSync(tmpDir)) fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -752,6 +784,8 @@ export class TerracottaService {
   }
 
   private async doStart(): Promise<TerracottaStatus> {
+    // 拉起进程前重新定位一次，避免用到已被删除的缓存路径
+    this.invalidateBinaryCache();
     const binary = this.resolveBinary();
     if (!binary.path) throw new Error('陶瓦联机尚未安装');
 
@@ -1046,6 +1080,7 @@ export class TerracottaService {
     if (getConfig().network.terracotta?.binaryPath) {
       updateConfig({ network: { terracotta: { binaryPath: '' } } });
     }
+    this.invalidateBinaryCache();
     this.emitStatus(true);
     return this.getStatus();
   }
