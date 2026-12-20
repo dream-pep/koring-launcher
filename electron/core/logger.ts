@@ -57,6 +57,7 @@ function openLogStream(): void {
   const filePath = getLogFilePath();
   if (!filePath) return;
   logBytes = 0;
+  let truncate = false;
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     if (fs.existsSync(filePath)) {
@@ -65,7 +66,8 @@ function openLogStream(): void {
         try {
           fs.renameSync(filePath, `${filePath}.old`);
         } catch {
-          // 轮转失败不阻塞（本次打开不再重试，避免每写一行都触发轮转）
+          // 改名失败（例如被其他程序占用）：直接清空重写，保证日志文件不会无限增长
+          truncate = true;
         }
         logBytes = 0;
       }
@@ -73,7 +75,7 @@ function openLogStream(): void {
   } catch {
     // 目录不可用等
   }
-  const stream = fs.createWriteStream(filePath, { flags: 'a', encoding: 'utf8' });
+  const stream = fs.createWriteStream(filePath, { flags: truncate ? 'w' : 'a', encoding: 'utf8' });
   stream.on('error', () => {
     if (logStream === stream) logStream = null;
   });
@@ -94,7 +96,7 @@ function writeLogLine(text: string): void {
     try {
       fs.renameSync(cachedFilePath, `${cachedFilePath}.old`);
     } catch {
-      // 轮转失败不阻塞（下次打开时再按大小判断）
+      // 改名失败：下次打开时按大小判断，仍改名失败就清空重写
     }
     old.end();
   }
@@ -115,7 +117,7 @@ function truncateString(value: string, max: number): string {
 }
 
 /** IPC 参数/结果摘要里按键名隐藏的敏感字段（令牌、密码、设备码等） */
-const SECRET_KEY_RE = /token|password|secret|device_code|user_code|cookie|authorization/i;
+const SECRET_KEY_RE = /token|password|secret|device_?code|user_?code|code_?verifier|cookie|authorization/i;
 
 function summarizeArg(value: unknown): unknown {
   if (typeof value === 'string') return truncateString(value, 300);
