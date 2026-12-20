@@ -813,8 +813,14 @@ export class TerracottaService {
    */
   autoStartOnDemand(): void {
     if (!this.autoStartArmed) return;
-    this.autoStartArmed = false;
+    // 服务已在运行 / 启动中：不需要再自启，收回这次机会
+    if (this.phase === 'running' || this.phase === 'starting') {
+      this.autoStartArmed = false;
+      return;
+    }
+    // 崩溃状态交给页面上的重启按钮处理；保留这次机会（用户手动停止时 stop() 会收回）
     if (this.phase !== 'stopped') return;
+    this.autoStartArmed = false;
     this.invalidateBinaryCache();
     void this.ensureRunning().catch((e) => {
       log.warn(`[terracotta] 按需启动联机服务失败：${e instanceof Error ? e.message : String(e)}`);
