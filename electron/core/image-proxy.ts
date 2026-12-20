@@ -153,6 +153,15 @@ function findCachedFile(dir: string, key: string): { fileName: string; bytes: nu
   return null;
 }
 
+/**
+ * 缓存占用的上界估计（null = 未知）。
+ *
+ * 每次全量清理后记下真实的文件数 / 字节数，之后每写入一张新图只做累加（同名覆盖会多算，
+ * 外部删除只会让真实值更小），所以估计值始终 ≥ 真实值：估计值未超限时真实值必然未超限，
+ * 可以安全跳过目录扫描；一旦估计值超限再做一次真实的扫描清理。上限判定与每次都扫描完全一致。
+ */
+let cacheUsageEstimate: { count: number; bytes: number } | null = null;
+
 /** 按文件数与总字节数清理最久未使用的缓存（失败不影响主流程） */
 function pruneCache(dir: string): void {
   let entries: { file: string; size: number; mtime: number }[];
@@ -165,11 +174,15 @@ function pruneCache(dir: string): void {
         return { file: name, size: stat.size, mtime: stat.mtimeMs };
       });
   } catch {
+    cacheUsageEstimate = null;
     return;
   }
   let total = entries.reduce((sum, e) => sum + e.size, 0);
   let count = entries.length;
-  if (count <= CACHE_MAX_FILES && total <= CACHE_MAX_BYTES) return;
+  if (count <= CACHE_MAX_FILES && total <= CACHE_MAX_BYTES) {
+    cacheUsageEstimate = { count, bytes: total };
+    return;
+  }
   entries.sort((a, b) => a.mtime - b.mtime);
   for (const entry of entries) {
     if (count <= CACHE_MAX_FILES && total <= CACHE_MAX_BYTES) break;
@@ -181,6 +194,17 @@ function pruneCache(dir: string): void {
       // 单个文件删除失败忽略
     }
   }
+  cacheUsageEstimate = { count, bytes: total };
+}
+
+/** 新写入一张缓存图后调用：估计值仍在上限内就跳过目录扫描 */
+function pruneCacheAfterWrite(dir: string, writtenBytes: number): void {
+  if (cacheUsageEstimate) {
+    cacheUsageEstimate.count += 1;
+    cacheUsageEstimate.bytes += writtenBytes;
+    if (cacheUsageEstimate.count <= CACHE_MAX_FILES && cacheUsageEstimate.bytes <= CACHE_MAX_BYTES) return;
+  }
+  pruneCache(dir);
 }
 
 // ---------------------------------------------------------------------------
@@ -313,7 +337,7 @@ export async function proxyRemoteImage(rawUrl: string, maxEdge = 640): Promise<P
       }
       fs.writeFileSync(target, encoded);
     }
-    pruneCache(dir);
+    pruneCacheAfterWrite(dir, encoded.length);
 
     log.debug(`代理图片 ${url.host}${url.pathname} → ${fileName} (${outSize.width}x${outSize.height}, ${encoded.length}B)`);
     return {
@@ -395,6 +419,8 @@ export function clearImageCache(): { removed: number; freedBytes: number } {
   } catch {
     // 目录不存在
   }
+  // 清空后占用未知（可能有删不掉的文件），下次写入时重新扫描
+  cacheUsageEstimate = null;
   log.info(`清空图片缓存：${removed} 个文件，释放 ${freedBytes} 字节`);
   return { removed, freedBytes };
 }
