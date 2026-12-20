@@ -290,6 +290,53 @@ function hasVersionCard(route: RouteKey): boolean {
   return route === "setting" || route === "update";
 }
 
+export interface NavigateOptions {
+  /** 不做 View Transition，直接切换（例如启动时内容区还是空白，没有可转场的旧画面） */
+  instant?: boolean;
+}
+
+/**
+ * 页面模块按需加载的协调：由 App 注册。返回 null 表示目标页已加载、可立即切换；
+ * 否则返回加载中的 Promise。导航会先等它完成再开始 View Transition，
+ * 避免把空白的加载占位拍进转场快照。
+ */
+type RoutePageResolver = (key: RouteKey) => Promise<unknown> | null;
+let resolveRoutePage: RoutePageResolver = () => null;
+
+export function setRoutePageResolver(resolver: RoutePageResolver) {
+  resolveRoutePage = resolver;
+}
+
+/** 导航序号：等待页面加载期间又发起了新的导航时，旧的那次作废（以最后一次意图为准） */
+let navigationSeq = 0;
+/** 正在等待页面加载的前进导航：重复导航到同一目标时并入同一次，不重复排队 */
+let pendingNavigate: { key: RouteKey; promise: Promise<void> } | null = null;
+
+function whenRouteReady(key: RouteKey, run: () => void, kind: "navigate" | "back"): Promise<void> {
+  if (kind === "navigate" && pendingNavigate?.key === key) return pendingNavigate.promise;
+  const seq = ++navigationSeq;
+  const apply = () => {
+    if (seq === navigationSeq) run();
+  };
+  const pending = resolveRoutePage(key);
+  if (!pending) {
+    pendingNavigate = null;
+    apply();
+    return Promise.resolve();
+  }
+  const promise: Promise<void> = pending
+    .then(apply, (e) => {
+      // 加载失败也照常切换：页面渲染处会再尝试加载并按原有方式报错
+      console.error(`[route] 页面加载失败: ${key}`, e);
+      apply();
+    })
+    .finally(() => {
+      if (pendingNavigate?.promise === promise) pendingNavigate = null;
+    });
+  pendingNavigate = kind === "navigate" ? { key, promise } : null;
+  return promise;
+}
+
 interface RouteState {
   current: RouteKey;
   titleBarMode: TitleBarMode;
@@ -299,11 +346,15 @@ interface RouteState {
   storeSection: "game" | "mod" | "modpack";
   /** 下次进入设置页时要直接打开的二级分区（一次性消费，如「账户」） */
   settingsSection: string | null;
-  navigate: (key: RouteKey) => void;
+  /**
+   * 切换路由。目标页面模块尚未加载时先等待加载完成，再开始转场（返回的 Promise 在切换
+   * 被提交——或被更新的导航取代——后完成）。instant：跳过转场直接切换（启动引导用）。
+   */
+  navigate: (key: RouteKey, options?: NavigateOptions) => Promise<void>;
   setTitleBarMode: (mode: TitleBarMode) => void;
   setStoreSection: (section: "game" | "mod" | "modpack") => void;
   setSettingsSection: (section: string | null) => void;
-  goBack: () => void;
+  goBack: () => Promise<void>;
 }
 
 export const useRouteStore = create<RouteState>((set, get) => ({
@@ -313,44 +364,53 @@ export const useRouteStore = create<RouteState>((set, get) => ({
   history: [],
   storeSection: "game",
   settingsSection: null,
-  navigate: (key) => {
-    const prev = get().current;
-    if (prev === key) return;
-    // 方向由页面层级决定：进入二级页 → forward；回到顶部页 → backward；同级 → sibling
-    const direction = getTransitionDirection(prev, key);
-    runViewTransition(
-      direction,
-      () => {
+  navigate: (key, options) => {
+    if (get().current === key) return Promise.resolve();
+    return whenRouteReady(key, () => {
+      // 等待加载期间当前页可能已变化：以切换时刻的状态为准
+      const prev = get().current;
+      if (prev === key) return;
+      // 方向由页面层级决定：进入二级页 → forward；回到顶部页 → backward；同级 → sibling
+      const direction = getTransitionDirection(prev, key);
+      const update = () => {
         set({
           current: key,
           titleBarMode: getRouteTitleBarMode(key),
           direction,
           history: [...get().history, prev],
         });
-      },
-      { cardPair: hasVersionCard(prev) && hasVersionCard(key) },
-    );
+      };
+      if (options?.instant) {
+        update();
+        return;
+      }
+      runViewTransition(direction, update, { cardPair: hasVersionCard(prev) && hasVersionCard(key) });
+    }, "navigate");
   },
   setTitleBarMode: (mode) => set({ titleBarMode: mode }),
   setStoreSection: (section) => set({ storeSection: section }),
   setSettingsSection: (section) => set({ settingsSection: section }),
   goBack: () => {
-    const { history, current } = get();
-    if (history.length === 0) return;
-    const prev = history[history.length - 1];
-    // 返回 = 反向重放来时的转场（深层→浅层 exact backwards，同级仍是交叉淡化）
-    const direction = reverseDirection(getTransitionDirection(prev, current));
-    runViewTransition(
-      direction,
-      () => {
-        set({
-          current: prev,
-          titleBarMode: getRouteTitleBarMode(prev),
-          history: history.slice(0, -1),
-          direction,
-        });
-      },
-      { cardPair: hasVersionCard(current) && hasVersionCard(prev) },
-    );
+    const { history } = get();
+    if (history.length === 0) return Promise.resolve();
+    return whenRouteReady(history[history.length - 1], () => {
+      const { history, current } = get();
+      if (history.length === 0) return;
+      const prev = history[history.length - 1];
+      // 返回 = 反向重放来时的转场（深层→浅层 exact backwards，同级仍是交叉淡化）
+      const direction = reverseDirection(getTransitionDirection(prev, current));
+      runViewTransition(
+        direction,
+        () => {
+          set({
+            current: prev,
+            titleBarMode: getRouteTitleBarMode(prev),
+            history: history.slice(0, -1),
+            direction,
+          });
+        },
+        { cardPair: hasVersionCard(current) && hasVersionCard(prev) },
+      );
+    }, "back");
   },
 }));
