@@ -115,7 +115,8 @@ export function readVersionJson<T = VersionJsonLite>(file: string): T | null {
   } catch {
     value = null;
   }
-  if (stat.isFile() && stat.size <= JSON_CACHE_MAX_FILE_BYTES) {
+  // 读取/解析失败不缓存：Windows 上文件可能只是被杀毒软件短暂锁定或正在写入，下次扫描应重试
+  if (value !== null && stat.isFile() && stat.size <= JSON_CACHE_MAX_FILE_BYTES) {
     rememberJson(key, { mtimeMs: stat.mtimeMs, size: stat.size, value });
   } else {
     jsonCache.delete(key);

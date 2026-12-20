@@ -511,13 +511,13 @@ const PARSED_CACHE_MAX_ENTRIES = 500;
  * 启用/禁用只是改名（mtime、size 不变），因此切换前后命中同一条；
  * 文件被替换或修改后 size/mtime 变化即自动失效。值为 null 表示「不是可读 zip / 无元数据」。
  */
-const parsedCache = new Map<string, ParsedModPart | null>();
+const parsedCache = new Map<string, ParsedModPart>();
 
 function parsedCacheKey(modsDir: string, fileName: string, stat: fs.Stats): string {
   return `${modsDir}\u0000${splitDisabledSuffix(fileName).base}\u0000${stat.size}\u0000${stat.mtimeMs}`;
 }
 
-function rememberParsed(key: string, value: ParsedModPart | null): void {
+function rememberParsed(key: string, value: ParsedModPart): void {
   parsedCache.delete(key);
   parsedCache.set(key, value);
   while (parsedCache.size > PARSED_CACHE_MAX_ENTRIES) {
@@ -575,12 +575,14 @@ function buildLocalModInfo(modsDir: string, fileName: string): LocalModInfo {
 
   const key = parsedCacheKey(modsDir, fileName, stat);
   let parsed: ParsedModPart | null;
-  if (parsedCache.has(key)) {
-    parsed = parsedCache.get(key) ?? null;
+  const cachedParsed = parsedCache.get(key);
+  if (cachedParsed) {
+    parsed = cachedParsed;
     rememberParsed(key, parsed);
   } else {
     parsed = parseModArchive(filePath, fileName);
-    rememberParsed(key, parsed);
+    // 解析失败不缓存：jar 可能只是被杀毒软件短暂锁定或正在写入，下次列表应重试
+    if (parsed) rememberParsed(key, parsed);
   }
 
   if (parsed) {
