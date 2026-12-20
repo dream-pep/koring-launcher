@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { createHash } from 'crypto';
+import { mapWithConcurrency, sha1OfFile } from './file-hash';
 import {
   LOADER_LABELS,
   type LoaderKey,
@@ -444,13 +444,8 @@ function fileSizeOf(target: string): number | null {
   }
 }
 
-function sha1Of(target: string): string | null {
-  try {
-    return createHash('sha1').update(fs.readFileSync(target)).digest('hex');
-  } catch {
-    return null;
-  }
-}
+/** 深度校验时同时计算 SHA1 的文件数上限 */
+const VERIFY_CONCURRENCY = 4;
 
 /**
  * 启动前的深度校验：按版本 JSON 里的 size / sha1 校验客户端 JAR 与依赖库。
@@ -459,14 +454,19 @@ function sha1Of(target: string): string | null {
  * 存在的意义：文件"在"不代表文件"对"。从别的启动器导入 / 下载中断时，
  * xmcl 的启动前置检查会报 `Corrupted Version jar` / `Missing N libraries`，
  * 提前校验出来就能交给修复流程重新下载。
+ *
+ * SHA1 走流式异步计算（并发 4），并按 (路径, size, mtime) 复用上次结果，
+ * 未变化的文件不会重复读盘。返回的清单与逐个同步校验完全一致（顺序也一致）。
  */
-export function verifyDependencies(resourceRoot: string, versionId: string): IntegrityReport {
+export async function verifyDependencies(resourceRoot: string, versionId: string): Promise<IntegrityReport> {
   const versionsDir = path.join(resourceRoot, 'versions');
   const chain = readVersionChain(versionsDir, versionId);
   const warnings = [...chain.warnings];
-  const corruptedLibraries: string[] = [];
   let checkedLibraries = 0;
   let expectedJar: { id: string; sha1?: string; size?: number } | null = null;
+
+  /** 每个被检查的库：按出现顺序记录，sha1 校验的结果稍后并发填入 */
+  const checks: { relative: string; bad: boolean; target?: string; sha1?: string }[] = [];
 
   for (const id of chain.chain) {
     const json = readVersionJson(path.join(versionsDir, id, `${id}.json`));
@@ -485,24 +485,41 @@ export function verifyDependencies(resourceRoot: string, versionId: string): Int
       checkedLibraries += 1;
 
       if (artifact?.sha1) {
-        if (sha1Of(target) !== artifact.sha1) corruptedLibraries.push(relative);
+        checks.push({ relative, bad: false, target, sha1: artifact.sha1 });
         continue;
       }
       const size = artifact?.size;
-      if (typeof size === 'number' && size > 0 && fileSizeOf(target) !== size) corruptedLibraries.push(relative);
+      checks.push({ relative, bad: typeof size === 'number' && size > 0 && fileSizeOf(target) !== size });
     }
   }
 
-  let corruptedJar: string | undefined;
+  // 客户端 JAR：大小不符即判损坏，无需再算 sha1
+  let jarCheck: { path: string; bad: boolean; sha1?: string } | null = null;
   if (expectedJar && chain.chain.includes(expectedJar.id)) {
     const jarPath = path.join(versionsDir, expectedJar.id, `${expectedJar.id}.jar`);
     if (exists(jarPath)) {
       const sizeBad =
         typeof expectedJar.size === 'number' && expectedJar.size > 0 && fileSizeOf(jarPath) !== expectedJar.size;
-      const sha1Bad = expectedJar.sha1 ? sha1Of(jarPath) !== expectedJar.sha1 : false;
-      if (sizeBad || sha1Bad) corruptedJar = jarPath;
+      jarCheck = { path: jarPath, bad: sizeBad, sha1: sizeBad ? undefined : expectedJar.sha1 };
     }
   }
+
+  const hashJobs: { target: string; expected: string; apply: (bad: boolean) => void }[] = [];
+  for (const check of checks) {
+    if (check.target && check.sha1) {
+      hashJobs.push({ target: check.target, expected: check.sha1, apply: (bad) => (check.bad = bad) });
+    }
+  }
+  if (jarCheck?.sha1) {
+    const jar = jarCheck;
+    hashJobs.push({ target: jar.path, expected: jar.sha1!, apply: (bad) => (jar.bad = bad) });
+  }
+  await mapWithConcurrency(hashJobs, VERIFY_CONCURRENCY, async (job) => {
+    job.apply((await sha1OfFile(job.target)) !== job.expected);
+  });
+
+  const corruptedLibraries = checks.filter((check) => check.bad).map((check) => check.relative);
+  const corruptedJar = jarCheck?.bad ? jarCheck.path : undefined;
 
   return {
     ready: !corruptedJar && corruptedLibraries.length === 0,

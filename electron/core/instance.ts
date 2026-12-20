@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import electron from 'electron';
 import { Version, type ResolvedVersion } from '@xmcl/core';
 import {
   getFabricLoaders,
@@ -27,6 +28,7 @@ import {
   versionListRequest,
   type DownloadSettings,
 } from './download-options';
+import { configureHashCacheFile } from './file-hash';
 import { resolveJavaPath } from './launch-options';
 import { resolveGamePath } from './paths';
 import {
@@ -40,6 +42,7 @@ import {
   resolveLaunchRoots,
   resolveLaunchVersionId,
   verifyDependencies,
+  type IntegrityReport,
   type LaunchPlan,
   type ResolvedLaunch,
 } from './launch-target';
@@ -677,6 +680,20 @@ export function resolveInstanceDataDir(instancePath: string): string {
   }
 }
 
+/** 已校验文件的 SHA1 缓存（userData 下持久化），首次深度校验前挂上 */
+function ensureHashCache(): void {
+  try {
+    configureHashCacheFile(path.join(electron.app.getPath('userData'), 'library-sha1-cache.json'));
+  } catch {
+    // 非 Electron 运行时（自测脚本）：只用进程内缓存
+  }
+}
+
+function verifyIntegrity(resourceRoot: string, versionId: string): Promise<IntegrityReport> {
+  ensureHashCache();
+  return verifyDependencies(resourceRoot, versionId);
+}
+
 /**
  * 深度校验实例文件（大小 / SHA1）。
  *
@@ -684,7 +701,7 @@ export function resolveInstanceDataDir(instancePath: string): string {
  * 从别的启动器导入或下载中断的实例常见「能通过存在性检查，启动时才报
  * Corrupted Version jar / Missing N libraries」。启动流水线的「核验」阶段调用它。
  */
-export function verifyInstance(name: string, gamePath: string): InstanceIntegrityInfo {
+export async function verifyInstance(name: string, gamePath: string): Promise<InstanceIntegrityInfo> {
   const instance = getInstanceInfo(name, gamePath);
   try {
     const roots = resolveLaunchRoots({
@@ -695,7 +712,7 @@ export function verifyInstance(name: string, gamePath: string): InstanceIntegrit
     });
     const versionsDir = path.join(roots.resourceRoot, 'versions');
     const resolved = resolveLaunchVersionId(versionsDir, instance.config.runtime, instance.config.launchVersion);
-    const report = verifyDependencies(roots.resourceRoot, resolved.id);
+    const report = await verifyIntegrity(roots.resourceRoot, resolved.id);
     return {
       versionId: resolved.id,
       ready: report.ready,
@@ -955,10 +972,10 @@ export async function repairInstance(
 
   // 0) 深度校验：文件存在但内容损坏（sha1 / size 与版本清单不符）时，强制重新下载
   //    典型场景：从别的启动器导入/下载中断，导致 xmcl 启动前置检查报 Corrupted Version jar。
-  let integrity: ReturnType<typeof verifyDependencies> | null = null;
+  let integrity: IntegrityReport | null = null;
   try {
     const resolved = resolveLaunchVersionId(versionsDir, runtime, instance.config.launchVersion);
-    integrity = verifyDependencies(target, resolved.id);
+    integrity = await verifyIntegrity(target, resolved.id);
     if (integrity.corruptedLibraries.length) {
       report(
         'installing-dependencies',
