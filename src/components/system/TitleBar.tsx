@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { GlassContent, GlassScene, GlassSurface } from "@glass-sdk/liquid-glass";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouteStore, routes, allRoutes } from "@/stores/routeStore";
 import { useIsDark } from "@/hooks/useIsDark";
 import { Badge } from "@/components/ui/badge";
 import { WindowControls } from "./WindowControls";
+
+// 液态玻璃层按需加载：平时透明不可见，指针第一次进入/按下胶囊导航时才加载并挂载
+const TitlePillGlass = lazy(() => import("./TitlePillGlass"));
 
 interface TitleBarProps {
   showMinimize?: boolean;
@@ -74,6 +76,10 @@ export function TitleBar({
   }, []);
   // 按压/拖拽时的液态形变（按钮盖在玻璃上，SDK 的 interactive 收不到指针，这里自己驱动）
   const [dragging, setDragging] = useState(false);
+  // 液态玻璃层是否已挂载：首次与胶囊导航交互（悬停/按下）时挂载，之后一直保留，
+  // 这样真正按住时玻璃通常已就绪，淡入效果与常驻挂载时一致
+  const [glassArmed, setGlassArmed] = useState(false);
+  const armGlass = useCallback(() => setGlassArmed(true), []);
 
   const isDragging = useRef(false);
   const hasDragged = useRef(false);
@@ -183,6 +189,7 @@ export function TitleBar({
   const handleNavPointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (e.button !== 0) return;
+      setGlassArmed(true);
       const nav = navRef.current;
       if (!nav) return;
       const btn = btnRefs.current[currentIdx];
@@ -274,6 +281,7 @@ export function TitleBar({
             ref={navRef}
             className="relative flex items-center"
             onPointerDown={handleNavPointerDown}
+            onPointerEnter={glassArmed ? undefined : armGlass}
             style={{ touchAction: "none", WebkitAppRegion: "no-drag" }}
           >
             {/* 液态玻璃选择器：SVG 位移折射 + 环形高光 + 镜面漂移（见 index.css .liquid-pill） */}
@@ -299,21 +307,11 @@ export function TitleBar({
                 }`}
               >
                 <div className="liquid-pill__glass" aria-hidden>
-                  <GlassScene
-                    material="clear"
-                    appearance={isDark ? "dark" : "light"}
-                    style={{ position: "absolute", inset: 0 }}
-                  >
-                    <GlassContent />
-                    <GlassSurface
-                      material="clear"
-                      appearance={isDark ? "dark" : "light"}
-                      radius="capsule"
-                      interactive={false}
-                      refraction={12}
-                      style={{ position: "absolute", inset: 0 }}
-                    />
-                  </GlassScene>
+                  {glassArmed && (
+                    <Suspense fallback={null}>
+                      <TitlePillGlass isDark={isDark} />
+                    </Suspense>
+                  )}
                 </div>
               </div>
             </div>
