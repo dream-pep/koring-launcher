@@ -10,6 +10,10 @@ import { createHash } from 'crypto';
  *   启动 / 修复前的深度校验在第二次起几乎不再读盘；
  * - 缓存文件由调用方通过 `configureHashCacheFile()` 指定（一般放在 userData 下），
  *   未指定时只做进程内缓存。读取延迟到第一次用到时，写入做防抖合并。
+ *
+ * 注意：这个缓存只用于发现「下载损坏 / 被意外改动」的文件，不防篡改。
+ * 缓存是 userData 下的明文 JSON，按 (路径, 大小, 修改时间) 认账；能改它的本地进程
+ * 本来也能直接替换 jar，所以不要把它当成完整性安全校验来用。
  */
 
 /** 缓存条目上限（超出按最早写入的顺序丢弃） */
@@ -94,18 +98,35 @@ export function flushHashCacheSync(): void {
   }
 }
 
+/** 正在进行的异步写盘；同一时刻只允许一次，避免两次写入交错写同一个临时文件 */
+let saving: Promise<void> | null = null;
+
 async function saveNow(): Promise<void> {
   saveTimer = null;
+  if (saving) {
+    // 上一次还没写完：等它结束后再走一遍（期间的新条目已标记 dirty）
+    await saving.catch(() => undefined);
+    return saveNow();
+  }
   if (!dirty || !cacheFile) return;
   dirty = false;
   const target = cacheFile;
   const tmp = `${target}.${process.pid}.tmp`;
+  const run = (async () => {
+    try {
+      await fs.promises.mkdir(path.dirname(target), { recursive: true });
+      await fs.promises.writeFile(tmp, serialize(), 'utf-8');
+      await fs.promises.rename(tmp, target);
+    } catch {
+      dirty = true; // 写失败：保留脏标记，下次再写
+      await fs.promises.rm(tmp, { force: true }).catch(() => undefined);
+    }
+  })();
+  saving = run;
   try {
-    await fs.promises.mkdir(path.dirname(target), { recursive: true });
-    await fs.promises.writeFile(tmp, serialize(), 'utf-8');
-    await fs.promises.rename(tmp, target);
-  } catch {
-    await fs.promises.rm(tmp, { force: true }).catch(() => undefined);
+    await run;
+  } finally {
+    if (saving === run) saving = null;
   }
 }
 
