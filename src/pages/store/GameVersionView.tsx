@@ -8,7 +8,7 @@
 // 未经允许的情况下删除此版权头可能会受到民事指控
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Accordion, Button, Card, Input, Skeleton } from "@heroui/react";
 import { Box, Search, ChevronDown, Plus, Sparkles, Beaker, RotateCcw } from "lucide-react";
 import {
@@ -76,6 +76,11 @@ export function GameVersionView({
 
   // 折叠面板展开状态（默认展开正式版，可多选）
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set(["release"]));
+  // 展开过的分组才渲染版本行：折叠的面板内容只是隐藏（hidden="until-found"），
+  // 预览版一组就有几百行，进页面时没必要全部挂载。展开过的保留，收起动画不受影响。
+  const [renderedGroups, setRenderedGroups] = useState<Set<string>>(() => new Set(["release"]));
+  // 过滤用延后的查询词：输入框立即响应，几百行的结果列表在空闲时再更新
+  const deferredQuery = useDeferredValue(query);
 
   useEffect(() => {
     setQuery(initialQuery);
@@ -104,8 +109,9 @@ export function GameVersionView({
     if (!data) return { latestRelease: null, latestSnapshot: null, releaseVersions: [] as VersionEntry[], snapshotVersions: [] as VersionEntry[], aprilFoolVersions: [] as VersionEntry[], allFiltered: [] as VersionEntry[] };
     const { versions, latest } = data;
 
-    const filtered = query
-      ? versions.filter((v) => v.id.toLowerCase().includes(query.toLowerCase()))
+    const needle = deferredQuery.toLowerCase();
+    const filtered = needle
+      ? versions.filter((v) => v.id.toLowerCase().includes(needle))
       : versions;
 
     const latestRel = versions.find((v) => v.id === latest.release) ?? null;
@@ -137,7 +143,7 @@ export function GameVersionView({
       aprilFoolVersions: aprilFools,
       allFiltered: all,
     };
-  }, [data, query]);
+  }, [data, deferredQuery]);
 
   // 各分组对应的版本列表
   const groupVersions: Record<VersionGroup, VersionEntry[]> = {
@@ -187,14 +193,14 @@ export function GameVersionView({
           <Box className="w-8 h-8 text-muted-foreground/30" />
           <p className="text-sm text-muted-foreground">无法获取版本列表</p>
         </div>
-      ) : query ? (
+      ) : deferredQuery ? (
         /* 搜索模式：直接展示匹配的结果列表 */
         <div className="flex flex-col gap-2">
           {allFiltered.length === 0 ? (
-            <div className="py-12 text-center text-[13px] text-muted-foreground">未找到与「{query}」匹配的版本</div>
+            <div className="py-12 text-center text-[13px] text-muted-foreground">未找到与「{deferredQuery}」匹配的版本</div>
           ) : (
             allFiltered.map((v, i) => (
-              <VersionRow key={v.id} entry={v} index={i} onClick={() => setInstallVersion(v.id)} />
+              <VersionRow key={v.id} entry={v} index={i} onSelect={setInstallVersion} />
             ))
           )}
         </div>
@@ -221,7 +227,15 @@ export function GameVersionView({
             hideSeparator
             allowsMultipleExpanded
             expandedKeys={expandedKeys}
-            onExpandedChange={(keys) => setExpandedKeys(new Set(keys as Set<string>))}
+            onExpandedChange={(keys) => {
+              const next = new Set(keys as Set<string>);
+              setExpandedKeys(next);
+              // 与展开在同一次提交里挂载行，面板测量 scrollHeight 做展开动画时内容已就位
+              setRenderedGroups((prev) => {
+                if ([...next].every((key) => prev.has(key))) return prev;
+                return new Set([...prev, ...next]);
+              });
+            }}
             className="mt-6 flex flex-col gap-3"
           >
             {GROUPS.map(({ group, label, icon }) => {
@@ -248,9 +262,10 @@ export function GameVersionView({
                       <p className="text-[12px] text-muted-foreground/60 px-4 pb-3">暂无此分类的版本</p>
                     ) : (
                       <Accordion.Body className="flex flex-col gap-1.5 px-2 pb-3">
-                        {versions.map((v, i) => (
-                          <VersionRow key={v.id} entry={v} index={i} onClick={() => setInstallVersion(v.id)} />
-                        ))}
+                        {renderedGroups.has(group) &&
+                          versions.map((v, i) => (
+                            <VersionRow key={v.id} entry={v} index={i} onSelect={setInstallVersion} />
+                          ))}
                       </Accordion.Body>
                     )}
                   </Accordion.Panel>
@@ -317,12 +332,29 @@ function TopVersionCard({
   );
 }
 
-// 单行版本项
-function VersionRow({ entry, index = 0, onClick }: { entry: VersionEntry; index?: number; onClick: () => void }) {
+// 版本行的占位高度：离屏行跳过布局/绘制时按这个高度占位，渲染过一次后浏览器记住真实高度（auto）
+const VERSION_ROW_INTRINSIC_SIZE = "auto 60px";
+
+// 单行版本项（memo：搜索时已有的行不随每次输入重渲染；回调接收版本号，父组件可以传稳定的 setState）
+const VersionRow = memo(function VersionRow({
+  entry,
+  index = 0,
+  onSelect,
+}: {
+  entry: VersionEntry;
+  index?: number;
+  onSelect: (id: string) => void;
+}) {
+  const onClick = () => onSelect(entry.id);
   return (
     <Card.Root
       onClick={onClick}
-      style={{ animationDelay: `${Math.min(index * 20, 200)}ms` }}
+      style={{
+        animationDelay: `${Math.min(index * 20, 200)}ms`,
+        // 搜索或展开预览版时有几百行：视口外的行跳过布局与绘制
+        contentVisibility: "auto",
+        containIntrinsicSize: VERSION_ROW_INTRINSIC_SIZE,
+      }}
       className="setting-page-enter group flex flex-row items-center gap-4 px-4 py-2.5 rounded-xl transition-all duration-150 cursor-pointer
         bg-white/70 dark:bg-black/30 border border-border/30 dark:border-white/[0.06]
         hover:border-primary/25 hover:bg-foreground/[0.02]"
@@ -350,4 +382,4 @@ function VersionRow({ entry, index = 0, onClick }: { entry: VersionEntry; index?
       </Button>
     </Card.Root>
   );
-}
+});
