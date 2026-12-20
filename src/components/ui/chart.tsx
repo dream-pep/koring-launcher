@@ -173,7 +173,9 @@ function bezierEasing(x1: number, y1: number, x2: number, y2: number) {
     for (let i = 0; i < 8; ++i) {
       const evalT = curveX(x) - target;
       const der = derX(x);
-      if (Math.abs(evalT - target) < ACCURACY || der < ACCURACY) return curveY(x);
+      // recharts 原实现写成了 Math.abs(evalT - target)（evalT 已经减过 target），这里按正确的收敛条件判断；
+      // 牛顿迭代本来就会收敛，两者的差异在 1e-4 量级，看不出来
+      if (Math.abs(evalT) < ACCURACY || der < ACCURACY) return curveY(x);
       x = Math.min(1, Math.max(0, x - evalT / der));
     }
     return curveY(x);
