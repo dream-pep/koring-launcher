@@ -569,7 +569,14 @@ class UpdateService {
 
     this.manual = manual;
     this.suppressErrors = true;
-    const allowPrerelease = getChannelDef(this.channelKey).allowPrerelease;
+    const channelDef = getChannelDef(this.channelKey);
+    // 强制升级（服务端下发了明确的升级目标）不看用户通道：要求升到「最新版本」，
+    // 而最新版可能是测试版；仍按 woker 只收正式版会永远找不到候选。
+    const forced = Boolean(preferredVersion?.trim());
+    const allowPrerelease = forced ? true : channelDef.allowPrerelease;
+    if (forced && !channelDef.allowPrerelease) {
+      log.info(`[updater] 强制升级：忽略通道「${channelDef.label}」的正式版限制，正式版与测试版都参与选版`);
+    }
     this.state = 'checking';
     this.emit();
 

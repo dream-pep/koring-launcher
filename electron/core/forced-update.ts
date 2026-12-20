@@ -214,8 +214,10 @@ export class ForcedUpdateService {
   private async fetchAccountRelease(want?: string): Promise<ReleaseInfo | null> {
     try {
       const { fetchLauncherUpdateInfo } = await import('./launcher-api');
+      // 强制升级按「最新版本」判定，不跟随用户的更新通道：
+      // 请求 beta 通道（= 正式版 + 测试版都可返回），否则最新版是测试版时会拿到空结果。
       const info = await fetchLauncherUpdateInfo({
-        channel: 'stable',
+        channel: 'beta',
         preferredVersion: want ?? null,
       });
       if (!info?.release || !info.download || !info.update_available) return null;
@@ -278,23 +280,23 @@ export class ForcedUpdateService {
 
   /**
    * 选择要下载的 release。
-   * - 有目标版本：匹配同 base（含全部构建号）后取最高；匹配不到则回退最新正式版；
-   * - 无目标版本：取最新正式版（不含 beta / 草稿）。
+   *
+   * 强制升级不受更新通道（woker 慢走 / runner 跑步）限制：**正式版与测试版都是候选**。
+   * 否则「最新版是测试版、用户停在最后一个正式版」时，只能挑到与当前相同的正式版，
+   * 装完重启依旧判定需要升级，形成死循环。
+   * - 有目标版本：取「版本序 ≥ 目标」中最新的一个（目标即最新时就是目标本身）；
+   * - 无目标版本：取全量最新（含测试版）。
    */
   private selectRelease(releases: ReleaseInfo[], want?: string): ReleaseInfo | null {
-    const usable = releases.filter(
-      (r) => !r.draft && !r.prerelease && r.tag_name && r.assets.length > 0,
-    );
+    const usable = releases.filter((r) => !r.draft && r.tag_name && r.assets.length > 0);
     if (usable.length === 0) return null;
     const sorted = [...usable].sort((a, b) => compareVersionTags(b.tag_name, a.tag_name));
 
     if (want) {
-      const matched = sorted.filter((r) => {
-        const v = versionFromTag(r.tag_name).toLowerCase();
-        return v === want.toLowerCase() || v.startsWith(`${want.toLowerCase()}-`);
-      });
-      if (matched.length > 0) return matched[0];
-      log.warn(`[forced-update] 未找到 v${want} 的安装包，回退到最新正式版`);
+      // sorted 为降序，find 命中的即「≥ 目标版本」里的最高版本
+      const meeting = sorted.find((r) => compareVersionTags(versionFromTag(r.tag_name), want) >= 0);
+      if (meeting) return meeting;
+      log.warn(`[forced-update] 没有 v${want} 或更高的版本，回退到最新版本`);
     }
     return sorted[0] ?? null;
   }
@@ -329,7 +331,16 @@ export class ForcedUpdateService {
       candidates.push({ fileName: name, version: m[1], size });
     }
     candidates.sort((a, b) => compareVersionTags(b.version, a.version));
-    return candidates.find((c) => compareVersionTags(c.version, required) >= 0) ?? null;
+    // 必须同时满足：≥ 要求版本，且严格高于当前运行版本。
+    // 否则会复用「刚好等于当前版本」的安装包，安装完重启仍在旧版本，强制升级永远走不出去。
+    const running = app.getVersion();
+    return (
+      candidates.find(
+        (c) =>
+          compareVersionTags(c.version, required) >= 0 &&
+          compareVersionTags(c.version, running) > 0,
+      ) ?? null
+    );
   }
 
   /** 清理上次中断留下的 .part 临时文件 */
