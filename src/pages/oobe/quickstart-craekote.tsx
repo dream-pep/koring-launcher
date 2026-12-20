@@ -11,7 +11,7 @@
 import { useRouteStore } from "@/stores/routeStore";
 import { QuickstartTutorial } from "./quickstart-tutorial";
 
-const PLAYLINK_GIF = `${import.meta.env.BASE_URL}Helper-vedio/koring-help-v03-playlink.gif`;
+const PLAYLINK_VIDEO = `${import.meta.env.BASE_URL}Helper-vedio/koring-help-v03-playlink.webm`;
 
 /** 快速上手教程 3：陶瓦 & Koring Link 联机体验。 */
 export function OobeQuickstartCraeKote() {
@@ -21,7 +21,7 @@ export function OobeQuickstartCraeKote() {
     <QuickstartTutorial
       title="使用联机功能与好友同乐！"
       description="使用 陶瓦联机 & Koring Link 联合服务，获得全新联机体验"
-      gif={PLAYLINK_GIF}
+      media={PLAYLINK_VIDEO}
       onNext={() => navigate("oobe/quickstart-end")}
     />
   );

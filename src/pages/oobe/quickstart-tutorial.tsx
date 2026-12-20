@@ -14,15 +14,15 @@ import { NextButton } from "./next-button";
 interface QuickstartTutorialProps {
   title: string;
   description: string;
-  /** 媒体资源地址（public 下资源，需带 BASE_URL 前缀） */
-  gif: string;
-  /** 素材宽高比（CSS aspect-ratio 值），默认按教程 GIF 的 1350:1004 */
+  /** 演示视频地址（public 下资源，需带 BASE_URL 前缀） */
+  media: string;
+  /** 素材宽高比（CSS aspect-ratio 值），默认按教程素材的 1350:1004 */
   aspectRatio?: string;
   onNext: () => void;
 }
 
 /** 快速上手教程页（标题 + 描述 + 演示素材）。 */
-export function QuickstartTutorial({ title, description, gif, aspectRatio = "1350 / 1004", onNext }: QuickstartTutorialProps) {
+export function QuickstartTutorial({ title, description, media, aspectRatio = "1350 / 1004", onNext }: QuickstartTutorialProps) {
   return (
     <OobeLayout>
       <div className="w-full max-w-4xl flex flex-col items-center gap-3 px-6">
@@ -41,7 +41,16 @@ export function QuickstartTutorial({ title, description, gif, aspectRatio = "135
               aspectRatio,
             }}
           >
-            <img src={gif} alt={title} className="w-full h-full object-cover" />
+            <video
+              src={media}
+              aria-label={title}
+              className="w-full h-full object-cover"
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="metadata"
+            />
           </div>
         </div>
       </div>
