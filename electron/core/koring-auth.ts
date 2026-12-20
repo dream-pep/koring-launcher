@@ -46,6 +46,31 @@ export interface TokenResponse {
   scope: string;
 }
 
+/** 日志脱敏：令牌、设备码/用户码等敏感字段一律不写日志 */
+const SECRET_LOG_KEYS = new Set([
+  'access_token', 'id_token', 'refresh_token', 'device_code', 'user_code', 'code',
+  'code_verifier', 'client_secret', 'password', 'verification_uri_complete',
+]);
+
+function redactForLog(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactForLog);
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = SECRET_LOG_KEYS.has(key) ? '<已隐藏>' : redactForLog(v);
+  }
+  return out;
+}
+
+/** 响应体日志：JSON 脱敏后输出；非 JSON 只记长度（可能是网关错误页等） */
+function responseForLog(raw: string): string {
+  try {
+    return JSON.stringify(redactForLog(JSON.parse(raw)));
+  } catch {
+    return `<非 JSON，${raw.length} 字节>`;
+  }
+}
+
 function postForm(url: string, data: Record<string, string>): Promise<any> {
   return new Promise((resolve, reject) => {
     const params = new URLSearchParams(data);
@@ -53,7 +78,7 @@ function postForm(url: string, data: Record<string, string>): Promise<any> {
     const urlObj = new URL(url);
     const requestId = randomUUID();
     log.info(`[koring-auth] POST ${url}`);
-    log.info(`[koring-auth] body: ${body}`);
+    log.info(`[koring-auth] body: ${JSON.stringify(redactForLog(data))}`);
     const req = https.request(
       {
         hostname: urlObj.hostname,
@@ -90,7 +115,7 @@ function postForm(url: string, data: Record<string, string>): Promise<any> {
           }
 
           const raw = rawBytes.toString('utf8');
-          log.info(`[koring-auth] response (${res.statusCode}): ${raw}`);
+          log.info(`[koring-auth] response (${res.statusCode}): ${responseForLog(raw)}`);
           try {
             const parsed = JSON.parse(raw);
             // 兼容两种响应形状：新 Account 服务的 OIDC 端点在成功时用统一信封
