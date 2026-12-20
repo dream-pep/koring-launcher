@@ -312,6 +312,12 @@ let navigationSeq = 0;
 /** 正在等待页面加载的前进导航：重复导航到同一目标时并入同一次，不重复排队 */
 let pendingNavigate: { key: RouteKey; promise: Promise<void> } | null = null;
 
+/** 作废正在等待页面加载的导航（用户最后一次点击的是当前页，不应再跳走） */
+function cancelPendingNavigation() {
+  navigationSeq++;
+  pendingNavigate = null;
+}
+
 function whenRouteReady(key: RouteKey, run: () => void, kind: "navigate" | "back"): Promise<void> {
   if (kind === "navigate" && pendingNavigate?.key === key) return pendingNavigate.promise;
   const seq = ++navigationSeq;
@@ -365,7 +371,10 @@ export const useRouteStore = create<RouteState>((set, get) => ({
   storeSection: "game",
   settingsSection: null,
   navigate: (key, options) => {
-    if (get().current === key) return Promise.resolve();
+    if (get().current === key) {
+      cancelPendingNavigation();
+      return Promise.resolve();
+    }
     return whenRouteReady(key, () => {
       // 等待加载期间当前页可能已变化：以切换时刻的状态为准
       const prev = get().current;
@@ -392,7 +401,10 @@ export const useRouteStore = create<RouteState>((set, get) => ({
   setSettingsSection: (section) => set({ settingsSection: section }),
   goBack: () => {
     const { history } = get();
-    if (history.length === 0) return Promise.resolve();
+    if (history.length === 0) {
+      cancelPendingNavigation();
+      return Promise.resolve();
+    }
     return whenRouteReady(history[history.length - 1], () => {
       const { history, current } = get();
       if (history.length === 0) return;
