@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as yaml from 'js-yaml';
 import electron from 'electron';
 import { createLogger } from './core/logger';
+import { writeFileAtomicSync } from './core/fs-atomic';
 import type {
   AppConfig, BackgroundMode, WidgetPermission, WidgetPlacement, WidgetSize, WidgetsConfig,
 } from './shared/config';
@@ -294,22 +295,50 @@ export function configExists(): boolean {
   }
 }
 
+/** 默认配置的深拷贝：避免调用方修改嵌套对象时污染共享的 DEFAULTS */
+function defaultConfig(): AppConfig {
+  return structuredClone(DEFAULTS);
+}
+
+/**
+ * 解析失败的配置文件改名备份（Koring.yml.broken-<时间戳>），
+ * 防止随后的保存用默认值静默覆盖用户原有配置。
+ */
+function backupBrokenConfig(filePath: string, reason: unknown): void {
+  const backup = `${filePath}.broken-${Date.now()}`;
+  const why = reason instanceof Error ? reason.message : String(reason);
+  try {
+    fs.renameSync(filePath, backup);
+    log.warn(`配置文件解析失败，已备份为 ${path.basename(backup)} 并使用默认配置：${why}`);
+  } catch (e) {
+    log.warn(`配置文件解析失败（${why}），备份失败：${e instanceof Error ? e.message : String(e)}，使用默认配置`);
+  }
+}
+
 export function loadConfig(): AppConfig {
   const filePath = configPath();
   if (!fs.existsSync(filePath)) {
-    return { ...DEFAULTS };
+    return defaultConfig();
   }
 
+  let raw: string;
   try {
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    if (!raw.trim()) return { ...DEFAULTS };
+    raw = fs.readFileSync(filePath, 'utf-8');
+  } catch (e) {
+    log.warn(`读取配置文件失败，使用默认配置：${e instanceof Error ? e.message : String(e)}`);
+    return defaultConfig();
+  }
+  if (!raw.trim()) return defaultConfig();
+
+  try {
     const parsed = yaml.load(raw) as Partial<AppConfig>;
     // 用 mergeDeep 补齐嵌套默认值：旧配置文件缺少新键时不会变成 undefined
-    const config = migrate(mergeDeep(DEFAULTS, parsed) as AppConfig, parsed);
+    const config = migrate(mergeDeep(defaultConfig(), parsed) as AppConfig, parsed);
     config.version = CURRENT_VERSION;
     return config;
-  } catch {
-    return { ...DEFAULTS };
+  } catch (e) {
+    backupBrokenConfig(filePath, e);
+    return defaultConfig();
   }
 }
 
@@ -325,13 +354,14 @@ export function saveConfig(config: AppConfig, force = false): void {
 
   if (!sparse || Object.keys(sparse).length === 0) {
     if (force) {
-      fs.writeFileSync(filePath, yaml.dump(config, { lineWidth: -1 }), 'utf-8');
+      writeFileAtomicSync(filePath, yaml.dump(config, { lineWidth: -1 }));
     }
     return;
   }
 
+  // 原子写入（临时文件 + rename）：写到一半崩溃/断电不会留下截断的配置文件
   const yamlStr = yaml.dump(sparse, { lineWidth: -1 });
-  fs.writeFileSync(filePath, yamlStr, 'utf-8');
+  writeFileAtomicSync(filePath, yamlStr);
 }
 
 // ==================== 主进程权威配置模型 ====================
