@@ -3,7 +3,7 @@ import { OobeLayout } from "./layout";
 import { VersionActivationPanel } from "@/components/VersionActivationPanel";
 
 /**
- * 签署测试协议之后：程序版本激活校验（复用共享面板）。
+ * 保留的独立页面：正常 OOBE 流程不再进入，仅手动导航或调试时使用。
  * 通过后进入快速上手引导，不展示「版本正常」提示。
  */
 export function OobeActivation() {

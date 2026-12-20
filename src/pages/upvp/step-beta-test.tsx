@@ -27,7 +27,7 @@ export function UpvpBetaTest() {
       <UpvpLayout>
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="w-6 h-6 animate-spin text-foreground/40" />
-          <span className="text-sm text-muted-foreground">正在确认版本信息，并激活...</span>
+          <span className="text-sm text-muted-foreground">正在加载测试协议...</span>
         </div>
       </UpvpLayout>
     );
@@ -72,7 +72,7 @@ export function UpvpBetaTest() {
         </label>
       </div>
 
-      <NextButton onClick={() => navigate("upvp/activation")} disabled={!checked} />
+      <NextButton onClick={() => navigate("upvp/finish")} disabled={!checked} />
     </UpvpLayout>
   );
 }
