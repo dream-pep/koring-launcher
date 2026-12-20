@@ -174,7 +174,7 @@ async function probeSources(): Promise<ProbeResult> {
 
 // ==================== 探测缓存（跨启动持久化） ====================
 //
-// Windows 上一次 PowerShell + 5 次 WMI 查询需要 1~3 秒（最长 8 秒）。为了不拖慢启动：
+// Windows 上一次 PowerShell + 5 次 WMI 查询需要 1~3 秒（最长 8 秒）。为了不拖慢启动（仅 Windows）：
 // - 上次成功探测的结果落盘到 <userData>/koring-device-probe.json；
 // - 之后启动直接用缓存值作为「本次会话」的设备标识（立即可用），同时后台重新探测；
 // - 后台探测结果与缓存不同 → 只更新缓存（下次启动生效），本次会话内的 uuid 保持不变，
@@ -234,12 +234,13 @@ function startProbe(): { session: Promise<ProbeResult>; fresh: Promise<ProbeResu
     const fresh = probeSources().then((r) => {
       if (hasProbeData(r)) {
         freshResult = r;
-        // Linux 无可探测信息，不落盘
-        if (process.platform === 'win32' || process.platform === 'darwin') writeProbeCache(r);
+        if (process.platform === 'win32') writeProbeCache(r);
       }
       return r;
     });
-    const cached = process.platform === 'win32' || process.platform === 'darwin' ? readProbeCache() : null;
+    // 只有 Windows 探测慢（PowerShell + WMI）才走跨启动缓存；macOS 的 sw_vers 很快，
+    // 且 OpenUDID 本身已持久化，直接现场探测即可
+    const cached = process.platform === 'win32' ? readProbeCache() : null;
     freshProbe = fresh;
     sessionProbe = cached ? Promise.resolve(cached) : fresh;
   }
