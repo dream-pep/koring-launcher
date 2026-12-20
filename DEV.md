@@ -379,7 +379,7 @@ win.mainWindow?.webContents.send('install:progress', data);
 | `instance:repair` / `instance:diagnose` / `instance:launch-info` / `instance:version-loaders` | 依赖体检与一键修复（修复进度走 `instance:progress`，`channel='repair'`） |
 | `instance:icon` / `instance:set-icon` / `instance:reset-icon` | 实例图标：读（候选文件 → data URL）/ 从本地图片设置（写 `logo.<ext>`）/ 恢复默认 |
 | `instance:inspect-dir` / `instance:discover-dirs` / `instance:scan-dir` | 目录识别 / 自动查找 / 版本扫描 |
-| `background:set-image` / `background:set-color` / `background:reset` | 背景操作 |
+| `background:import` / `background:import-video` / `background:remove-file` / `background:clear-files` / `background:resolve` | 背景文件导入/删除/解析（背景配置本身走 `config:update`） |
 | `task:progress` / `task:completed` | 任务进度 |
 | `system:info` / `system:open-path` | 系统信息 / 打开路径 |
 | `window:minimize` / `window:maximize` / `window:close` | 窗口控制 |
