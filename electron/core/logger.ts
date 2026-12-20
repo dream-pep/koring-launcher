@@ -86,20 +86,17 @@ function writeLogLine(text: string): void {
   if (!logStream) return;
   logStream.write(text);
   logBytes += Buffer.byteLength(text);
-  if (logBytes > MAX_LOG_BYTES) {
+  if (logBytes > MAX_LOG_BYTES && cachedFilePath) {
+    // 先改名再关闭旧流：已打开的句柄跟随文件（POSIX 天然如此；Windows 下 Node 以
+    // FILE_SHARE_DELETE 打开），旧流缓冲中的最后几行照常写进 .old，之后的日志写进新文件
     const old = logStream;
     logStream = null;
-    // 等旧流把缓冲写完再改名，避免截断最后几行；改名期间的新日志会写进新文件
-    old.end(() => {
-      const filePath = cachedFilePath;
-      if (filePath && !logStream) {
-        try {
-          fs.renameSync(filePath, `${filePath}.old`);
-        } catch {
-          // 轮转失败不阻塞（下次打开时再按大小判断）
-        }
-      }
-    });
+    try {
+      fs.renameSync(cachedFilePath, `${cachedFilePath}.old`);
+    } catch {
+      // 轮转失败不阻塞（下次打开时再按大小判断）
+    }
+    old.end();
   }
 }
 
