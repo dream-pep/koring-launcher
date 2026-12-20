@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, MotionConfig, m } from "motion/react";
 import {
   Inbox,
   Trash2,
@@ -111,7 +111,7 @@ function SectionHeader({
  */
 function AnimatedItem({ children, index = 0 }: { children: ReactNode; index?: number }) {
   return (
-    <motion.div
+    <m.div
       layout="position"
       initial={{ opacity: 0, y: 10, scale: 0.985 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -119,7 +119,7 @@ function AnimatedItem({ children, index = 0 }: { children: ReactNode; index?: nu
       transition={{ ...itemTransition, delay: Math.min(index * 0.03, 0.15) }}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -721,7 +721,7 @@ export function TaskPanel() {
             <h2 className="text-[13px] font-semibold text-foreground/80">通知中心</h2>
             <AnimatePresence initial={false}>
               {activeTasks.length > 0 && (
-                <motion.span
+                <m.span
                   key="active-badge"
                   initial={{ opacity: 0, scale: 0.85 }}
                   animate={{ opacity: 1, scale: 1 }}
@@ -730,14 +730,14 @@ export function TaskPanel() {
                   className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-primary"
                 >
                   {activeTasks.length} 进行中
-                </motion.span>
+                </m.span>
               )}
             </AnimatePresence>
           </div>
 
           <AnimatePresence initial={false}>
             {hasClearable && (
-              <motion.div
+              <m.div
                 key="clear"
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -754,7 +754,7 @@ export function TaskPanel() {
                   <Trash2 className="w-3 h-3" />
                   清空
                 </Button>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </header>
@@ -803,7 +803,7 @@ export function TaskPanel() {
               <AnimatePresence initial={false}>
                 {/* 1. 进行中的任务（最高优先级） */}
                 {activeTasks.length > 0 && (
-                  <motion.section
+                  <m.section
                     key="active"
                     layout="position"
                     initial={{ opacity: 0, y: 12 }}
@@ -820,12 +820,12 @@ export function TaskPanel() {
                         </AnimatedItem>
                       ))}
                     </AnimatePresence>
-                  </motion.section>
+                  </m.section>
                 )}
 
                 {/* 已暂停 */}
                 {pausedTasks.length > 0 && (
-                  <motion.section
+                  <m.section
                     key="paused"
                     layout="position"
                     initial={{ opacity: 0, y: 12 }}
@@ -842,12 +842,12 @@ export function TaskPanel() {
                         </AnimatedItem>
                       ))}
                     </AnimatePresence>
-                  </motion.section>
+                  </m.section>
                 )}
 
                 {/* 2. 系统通知（服务端下发的全局公告） */}
                 {systemNotices.length > 0 && (
-                  <motion.section
+                  <m.section
                     key="notices"
                     layout="position"
                     initial={{ opacity: 0, y: 12 }}
@@ -864,12 +864,12 @@ export function TaskPanel() {
                         </AnimatedItem>
                       ))}
                     </AnimatePresence>
-                  </motion.section>
+                  </m.section>
                 )}
 
                 {/* 3. 历史任务（最低优先级，默认折叠） */}
                 {completedTasks.length > 0 && (
-                  <motion.section
+                  <m.section
                     key="history"
                     layout="position"
                     initial={{ opacity: 0, y: 12 }}
@@ -905,7 +905,7 @@ export function TaskPanel() {
 
                     <AnimatePresence initial={false}>
                       {historyOpen && (
-                        <motion.div
+                        <m.div
                           key="history-list"
                           initial={{ opacity: 0, y: -6 }}
                           animate={{ opacity: 1, y: 0 }}
@@ -920,10 +920,10 @@ export function TaskPanel() {
                               </AnimatedItem>
                             ))}
                           </AnimatePresence>
-                        </motion.div>
+                        </m.div>
                       )}
                     </AnimatePresence>
-                  </motion.section>
+                  </m.section>
                 )}
               </AnimatePresence>
             </div>
@@ -932,7 +932,7 @@ export function TaskPanel() {
           {/* 空态：绝对居中，避免与正在退场的分区叠在一起造成高度跳动 */}
           <AnimatePresence initial={false}>
             {isEmpty && (
-              <motion.div
+              <m.div
                 key="empty"
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -942,7 +942,7 @@ export function TaskPanel() {
               >
                 <Inbox className="w-10 h-10 mb-3 opacity-30" />
                 <p className="text-sm">暂无内容</p>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </div>

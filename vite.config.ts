@@ -27,7 +27,6 @@ export default defineConfig(async () => ({
       output: {
         manualChunks: {
           "vendor-react": ["react", "react-dom"],
-          "vendor-motion": ["motion"],
           "vendor-ui": ["lucide-react", "clsx", "tailwind-merge"],
           "vendor-zustand": ["zustand"],
         },
