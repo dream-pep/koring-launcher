@@ -27,6 +27,57 @@ function emit(win: WinRef, taskId: string, payload: Record<string, unknown>) {
   win.mainWindow?.webContents.send('task:progress', { taskId, ...payload });
 }
 
+/** 进度广播节流（毫秒）：下载时 onUpdate 每秒可达数百次，合并为每任务约 10 次/秒 */
+const PROGRESS_THROTTLE_MS = 100;
+
+/**
+ * 单个任务的进度合并器。
+ * - 进度事件只保留最新一条，距上次发送不足 100ms 时延后发送；
+ * - 阶段（stage）变化的进度立即发送，不会被合并掉；
+ * - 其他事件（开始 / 日志 / 暂停 / 恢复 / 取消 / 完成 / 失败）发送前先冲刷待发进度，
+ *   保证渲染端看到的事件顺序与原来一致，且最后一条进度一定送达。
+ */
+function createProgressEmitter(win: WinRef, taskId: string) {
+  let pending: Record<string, unknown> | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastSentAt = 0;
+  let lastStage: unknown;
+
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (!pending) return;
+    const payload = pending;
+    pending = null;
+    lastSentAt = Date.now();
+    lastStage = payload.stage;
+    emit(win, taskId, payload);
+  };
+
+  return {
+    progress(payload: Record<string, unknown>) {
+      const stageChanged = payload.stage !== lastStage;
+      pending = payload;
+      const wait = PROGRESS_THROTTLE_MS - (Date.now() - lastSentAt);
+      if (stageChanged || wait <= 0) {
+        flush();
+      } else if (!timer) {
+        timer = setTimeout(flush, wait);
+      }
+    },
+    event(payload: Record<string, unknown>) {
+      flush();
+      emit(win, taskId, payload);
+    },
+    /** 任务结束：冲刷并释放定时器 */
+    dispose() {
+      flush();
+    },
+  };
+}
+
 export function registerTaskHandlers(win: WinRef) {
   // 启动任务：创建 @xmcl/task 任务并通过 startAndWait 回调广播事件
   ipcMain.handle('task:start', async (_event, payload: {
@@ -37,9 +88,10 @@ export function registerTaskHandlers(win: WinRef) {
     executorName: string;
     params?: Record<string, unknown>;
   }) => {
+    const events = createProgressEmitter(win, payload.taskId);
     // 任务钩子：日志广播到渲染进程
     const hooks: TaskHooks = {
-      log: (level, message) => emit(win, payload.taskId, { event: 'task:log', level, message }),
+      log: (level, message) => events.event({ event: 'task:log', level, message }),
     };
 
     // 从执行器注册表创建 @xmcl/task 任务
@@ -53,23 +105,25 @@ export function registerTaskHandlers(win: WinRef) {
     try {
       // 使用 @xmcl/task 的任务上下文回调驱动事件广播
       await xmclTask.startAndWait({
-        onStart: (t) => emit(win, payload.taskId, { event: 'task:started', xmclPath: t.path }),
-        onUpdate: (t) => emit(win, payload.taskId, {
+        onStart: (t) => events.event({ event: 'task:started', xmclPath: t.path }),
+        onUpdate: (t) => events.progress({
           event: 'task:progress',
           current: t.progress,
           total: t.total,
           stage: stageFromPath(t.path),
           xmclPath: t.path,
         }),
-        onPaused: () => emit(win, payload.taskId, { event: 'task:paused' }),
-        onResumed: () => emit(win, payload.taskId, { event: 'task:resumed' }),
-        onCancelled: () => emit(win, payload.taskId, { event: 'task:cancelled' }),
-        onSucceed: () => emit(win, payload.taskId, { event: 'task:completed' }),
-        onFailed: (t, error) => emit(win, payload.taskId, { event: 'task:failed', error: String(error) }),
+        onPaused: () => events.event({ event: 'task:paused' }),
+        onResumed: () => events.event({ event: 'task:resumed' }),
+        onCancelled: () => events.event({ event: 'task:cancelled' }),
+        onSucceed: () => events.event({ event: 'task:completed' }),
+        onFailed: (t, error) => events.event({ event: 'task:failed', error: String(error) }),
       });
+      events.dispose();
       runningTasks.delete(payload.taskId);
       return { success: true, data: null, error: null };
     } catch (e: unknown) {
+      events.dispose();
       runningTasks.delete(payload.taskId);
       // 取消不是错误：状态已通过 task:cancelled 事件广播
       if (e instanceof CancelledError) {
