@@ -12,10 +12,10 @@
 import electron from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
+import type { LogLevel } from '../shared/logger';
+export type { LogLevel } from '../shared/logger';
 
 const { ipcMain, app } = electron;
-
-export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface Logger {
   debug: (msg: string, ...args: unknown[]) => void;

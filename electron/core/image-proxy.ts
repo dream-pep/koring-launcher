@@ -21,6 +21,8 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as path from 'path';
 import { createLogger } from './logger';
+import type { ImageCacheInfo, ProxiedImage } from '../shared/image';
+export type { ImageCacheInfo, ProxiedImage } from '../shared/image';
 
 const { app, nativeImage } = electron;
 
@@ -48,17 +50,6 @@ const USER_AGENT = 'koring-launcher-image-proxy';
 const MANAGED_FILE_RE = /^[0-9a-f]{40}\.(jpg|png)$/;
 /** 写入中途残留的临时文件（进程被杀时可能留下） */
 const TMP_FILE_RE = /^[0-9a-f]{40}\.(jpg|png)\.\d+\.tmp$/;
-
-export interface ProxiedImage {
-  /** 内部地址（koring-res://cache/...）；失败为 null */
-  url: string | null;
-  width: number;
-  height: number;
-  bytes: number;
-  /** 是否直接命中了磁盘缓存（未重新抓取） */
-  cached: boolean;
-  error?: string;
-}
 
 /** 图片缓存目录（userData/image-cache） */
 export function imageCacheDir(): string {
@@ -354,13 +345,6 @@ export function resolveRemoteImage(rawUrl: string, maxEdge = 640): Promise<Proxi
 // ---------------------------------------------------------------------------
 // 缓存统计 / 清理（设置 → 存储）
 // ---------------------------------------------------------------------------
-
-export interface ImageCacheInfo {
-  /** 缓存目录绝对路径 */
-  dir: string;
-  bytes: number;
-  files: number;
-}
 
 /** 统计图片缓存占用（目录不存在按 0 处理） */
 export function getImageCacheInfo(): ImageCacheInfo {

@@ -1,5 +1,7 @@
 import { ipcInvoke } from './ipc';
 import { CACHE_TTL, cacheKey, cached } from '../lib/data-cache';
+import type { ModSearchIndex, ModVersionResult } from '@shared/modrinth';
+export type { ModSearchIndex, ModVersionResult } from '@shared/modrinth';
 
 export interface ModSearchResult {
   id: string;
@@ -27,9 +29,6 @@ export interface ModSearchResult {
   dateModified?: string;
 }
 
-/** 搜索排序方式 */
-export type ModSearchIndex = 'relevance' | 'downloads' | 'follows' | 'newest' | 'updated';
-
 /** 内容类型：模组 / 整合包 / 资源包 / 光影 */
 export type ModProjectType = 'mod' | 'modpack' | 'resourcepack' | 'shader';
 
@@ -44,29 +43,6 @@ export interface ModCategory {
   name: string;
   label: string;
   projectType: string;
-}
-
-export interface ModVersionResult {
-  id: string;
-  name: string;
-  versionNumber: string;
-  gameVersions: string[];
-  loaders: string[];
-  files: {
-    filename: string;
-    url: string;
-    size: number;
-    primary: boolean;
-    hashes?: {
-      sha1?: string;
-      sha512?: string;
-    };
-  }[];
-  dependencies?: {
-    versionId?: string | null;
-    projectId?: string | null;
-    dependencyType?: string;
-  }[];
 }
 
 export async function searchMods(

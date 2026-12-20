@@ -13,19 +13,10 @@ import { resolveJava, getPotentialJavaLocations } from '@xmcl/installer';
 import type { AppConfig } from '../config';
 import type { InstanceInfo } from './instance';
 import type { LaunchPlan } from './launch-target';
-
-/** 游戏启动所需的账户档案 */
-export interface LaunchProfile {
-  username: string;
-  uuid: string;
-  accessToken?: string;
-}
-
-/** 快速联机目标服务器 */
-export interface LaunchServer {
-  ip: string;
-  port?: number;
-}
+import type { JavaCandidate, JavaPlan } from '../shared/launch-options';
+import type { LaunchProfile, LaunchServer } from '../shared/launch-options';
+export type { LaunchProfile, LaunchServer } from '../shared/launch-options';
+export type { JavaCandidate, JavaPlan } from '../shared/launch-options';
 
 /**
  * 引号感知的命令行参数切分器。
@@ -179,13 +170,6 @@ export function requiredJavaMajor(minecraftVersion: string): number {
   return 8;
 }
 
-export interface JavaCandidate {
-  path: string;
-  version?: string;
-  majorVersion?: number;
-  vendor?: string;
-}
-
 /** 扫描本机所有可用的 Java（供设置页展示与自动匹配使用） */
 export async function scanJavaInstallations(): Promise<JavaCandidate[]> {
   const candidates: JavaCandidate[] = [];
@@ -223,18 +207,6 @@ export async function pickJavaForVersion(minecraftVersion: string): Promise<stri
   if (compatible.length) return compatible[0].path;
 
   return candidates.sort((a, b) => (b.majorVersion ?? 0) - (a.majorVersion ?? 0))[0].path;
-}
-
-/**
- * Java 自动匹配方案（供设置页展示「启动该版本会使用哪个 Java」）。
- */
-export interface JavaPlan {
-  /** 该 MC 版本要求的 Java 主版本 */
-  requiredMajor: number;
-  /** 自动匹配到的 Java 路径（本机没有可用 Java 时为 undefined） */
-  pickedPath?: string;
-  /** 本机扫描到的全部 Java */
-  candidates: JavaCandidate[];
 }
 
 export async function planJavaForVersion(minecraftVersion: string): Promise<JavaPlan> {

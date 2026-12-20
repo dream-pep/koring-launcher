@@ -2,6 +2,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { type ScannedVersion, scanGameDirectories } from './version-scan';
+import type {
+  DiscoveryResult, GameFolderCandidate, GameFolderKind, LauncherKind, VersionSummary,
+} from '../shared/game-folder';
+export type {
+  DiscoveryResult, GameFolderCandidate, GameFolderKind, LauncherKind, VersionSummary,
+} from '../shared/game-folder';
 
 /**
  * 游戏文件夹识别（参考 PCL2 的「选择文件夹即自动识别」思路）。
@@ -9,16 +15,6 @@ import { type ScannedVersion, scanGameDirectories } from './version-scan';
  * 纯逻辑模块：不 import electron / @xmcl，可在纯 node 下直接单测。
  * 只做只读探测：existsSync / readdirSync / 读取版本 JSON 的少量字段。
  */
-
-export type GameFolderKind = 'game-root' | 'versions-dir' | 'version-dir' | 'instance' | 'unknown';
-export type LauncherKind = 'koring' | 'official' | 'pcl' | 'hmcl' | 'prism' | 'multimc' | 'unknown';
-
-export interface VersionSummary {
-  total: number;
-  healthy: number;
-  broken: number;
-  loaders: Record<string, number>;
-}
 
 export interface GameFolderInfo {
   /** 用户选择的原始路径 */
@@ -36,19 +32,6 @@ export interface GameFolderInfo {
   versions: ScannedVersion[];
   summary: VersionSummary;
   warnings: string[];
-}
-
-export interface GameFolderCandidate {
-  path: string;
-  label: string;
-  launcher: LauncherKind;
-  versionCount: number;
-  healthyCount: number;
-}
-
-export interface DiscoveryResult {
-  candidates: GameFolderCandidate[];
-  scanned: number;
 }
 
 function exists(target: string): boolean {

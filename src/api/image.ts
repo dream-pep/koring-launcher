@@ -1,16 +1,6 @@
 import { ipcInvoke } from "./ipc";
-
-/** 主进程远端图片代理的返回值 */
-export interface ProxiedImage {
-  /** 内部地址（koring-res://cache/...）；失败为 null */
-  url: string | null;
-  width: number;
-  height: number;
-  bytes: number;
-  /** 是否直接命中磁盘缓存（未重新抓取） */
-  cached: boolean;
-  error?: string;
-}
+import type { ImageCacheInfo, ProxiedImage } from "@shared/image";
+export type { ImageCacheInfo, ProxiedImage } from "@shared/image";
 
 /**
  * 把第三方图片地址转成内部地址。
@@ -20,14 +10,6 @@ export interface ProxiedImage {
  */
 export const resolveRemoteImage = (source: string, maxEdge = 640): Promise<ProxiedImage | null> =>
   ipcInvoke<ProxiedImage | null>("image:resolve", { url: source, maxEdge });
-
-/** 图片缓存占用（设置 → 存储 → 缓存清理） */
-export interface ImageCacheInfo {
-  /** 缓存目录绝对路径 */
-  dir: string;
-  bytes: number;
-  files: number;
-}
 
 /** 清空图片缓存的返回值 */
 export interface ImageCacheClearResult {

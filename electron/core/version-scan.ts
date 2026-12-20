@@ -1,5 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import type { ScannedVersion } from '../shared/version-scan';
+export type { ScannedVersion } from '../shared/version-scan';
 
 /**
  * 版本目录扫描 / 版本 JSON 解析的纯逻辑模块。
@@ -160,21 +162,6 @@ export function readVersionChain(versionsDir: string, id: string, maxDepth = 10)
   }
 
   return { chain, rootId: chain[chain.length - 1] || id, loaders, assetIndex, warnings };
-}
-
-/** 扫描目录中已安装版本的信息 */
-export interface ScannedVersion {
-  id: string;
-  type: string;
-  releaseTime?: string;
-  /** JAR 文件是否存在 */
-  hasJar: boolean;
-  /** JSON 文件是否存在 */
-  hasJson: boolean;
-  /** 检测到的 mod 加载器 */
-  loaders: string[];
-  /** 是否健康（JSON + JAR 都存在） */
-  healthy: boolean;
 }
 
 /** 扫描指定目录，返回 versions 子目录中所有已安装版本的详细信息 */

@@ -7,6 +7,8 @@ import { createLogger } from './logger';
 import { getEnv, getEnvBase } from './env';
 import { verifySignedApiResponse } from './api-signing';
 import { readSecureJson, writeSecureJson } from './secure-store';
+import type { DeviceAuthResponse, KoringAuthValidation, KoringUser } from '../shared/koring-auth';
+export type { DeviceAuthResponse, KoringAuthValidation, KoringUser } from '../shared/koring-auth';
 
 const { app } = electron;
 
@@ -35,14 +37,6 @@ function oidcBase(): string {
   return `${base}/api/v1/oidc`;
 }
 
-export interface DeviceAuthResponse {
-  device_code: string;
-  user_code: string;
-  verification_uri: string;
-  verification_uri_complete: string;
-  expires_in: number;
-}
-
 export interface TokenResponse {
   access_token: string;
   id_token: string;
@@ -50,14 +44,6 @@ export interface TokenResponse {
   token_type: string;
   expires_in: number;
   scope: string;
-}
-
-export interface KoringUser {
-  sub: string;
-  name: string;
-  username: string;
-  email: string;
-  picture: string;
 }
 
 function postForm(url: string, data: Record<string, string>): Promise<any> {
@@ -275,14 +261,6 @@ export function deleteKoringAuth(): void {
   } catch (e) {
     log.warn(`[koring-auth] 删除本地登录态失败：${e instanceof Error ? e.message : String(e)}`);
   }
-}
-
-/** 登录有效性校验结果 */
-export interface KoringAuthValidation {
-  /** ok=登录仍有效（顺带刷新了令牌）；expired=需要重新登录；error=网络等临时问题，不能判定为过期 */
-  status: 'ok' | 'expired' | 'error';
-  message?: string;
-  user?: KoringUser;
 }
 
 /**

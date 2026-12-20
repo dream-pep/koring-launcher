@@ -9,8 +9,8 @@
  */
 
 import { useConfigStore } from "@/stores/configStore";
-
-export type LogLevel = "debug" | "info" | "warn" | "error";
+import type { LogLevel } from "@shared/logger";
+export type { LogLevel } from "@shared/logger";
 
 export interface RendererLogger {
   debug: (msg: string, ...args: unknown[]) => void;

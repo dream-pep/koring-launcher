@@ -1,29 +1,6 @@
 import { ipcInvoke, onIpcEvent } from "./ipc";
-
-/** 强制升级页面状态（主进程 electron/core/forced-update.ts 的状态机） */
-export type ForcedUpdateState =
-  | "idle"
-  | "resolving"
-  | "downloading"
-  | "downloaded"
-  | "installing"
-  | "error";
-
-/** 主进程广播的强制升级状态 payload（forced-update:status） */
-export interface ForcedUpdateStatus {
-  state: ForcedUpdateState;
-  /** 下载进度（0-100） */
-  percent: number;
-  transferred: number;
-  total: number;
-  /** 目标版本（不含 v 前缀，如 1.2.7-44） */
-  version?: string;
-  /** 安装包文件名 */
-  fileName?: string;
-  /** 是否开发模式（dev 下点击安装仅重启） */
-  dev: boolean;
-  error?: string;
-}
+import type { ForcedUpdateStatus } from "@shared/forced-update";
+export type { ForcedUpdateState, ForcedUpdateStatus } from "@shared/forced-update";
 
 /**
  * 进入强下载页面：解析目标版本 → 检查本地是否已有符合要求的安装包 → 没有则开始下载。
