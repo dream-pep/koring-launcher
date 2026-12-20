@@ -9,9 +9,24 @@ publish:
   repo: koring-launcher
 compression: maximum
 asar: true
+# 只保留界面与安装器支持的语言，避免随 Electron 附带全部 locales/*.pak
+electronLanguages:
+  - zh-CN
+  - zh-TW
+  - en-US
 files:
   - dist/**
   - electron-dist/**/*.js
+  # public 里的构建脚本素材与无运行时引用的旧素材，不再复制进应用。
+  # 图标仍由 scripts/switch-icon.js 写入 build/，安装器资源不受影响。
+  - "!dist/icons/**"
+  - "!dist/installer-header.png"
+  - "!dist/installer-custom.nsh"
+  - "!dist/background-1.png"
+  - "!dist/background-2.jpeg"
+  - "!dist/background-4.png"
+  - "!dist/KCAE-2.0.png"
+  - "!dist/changelog-1.0.1.txt"
 # koring:// 深链协议：浏览器点 koring://room-join?code=… 唤醒启动器并自动加入房间
 # （Windows 由 NSIS 写注册表，macOS 由 Info.plist CFBundleURLTypes 声明）
 protocols:

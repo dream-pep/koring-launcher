@@ -11,7 +11,7 @@
 import { useRouteStore } from "@/stores/routeStore";
 import { QuickstartTutorial } from "./quickstart-tutorial";
 
-const GAME_GIF = `${import.meta.env.BASE_URL}Helper-vedio/koring-help-v02-startgame.gif`;
+const GAME_VIDEO = `${import.meta.env.BASE_URL}Helper-vedio/koring-help-v02-startgame.webm`;
 
 /** 快速上手教程 2：首页选择实例并启动游戏。 */
 export function OobeQuickstartGame() {
@@ -21,7 +21,7 @@ export function OobeQuickstartGame() {
     <QuickstartTutorial
       title="在首页快速切换你的实例并启动"
       description="首页提供了快速且强大的功能组件，点击版本文字就可以选择其他实例并快速切换。"
-      gif={GAME_GIF}
+      media={GAME_VIDEO}
       onNext={() => navigate("oobe/quickstart-craekote")}
     />
   );
