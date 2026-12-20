@@ -19,7 +19,7 @@ interface ProcessMemorySample {
  *   - os_version：[System.Environment]::OSVersion.VersionString
  *   - os_name   ：Win32_OperatingSystem.Caption
  * - macOS：因隐私限制禁止读取硬件标识，bios_id 返回 OpenUDID（应用自生成并持久化的 UUID）；
- *   系统名称/版本来自 sw_vers（复用 device-id 的探测缓存）
+ *   系统名称/版本来自 sw_vers（复用 device-id 本次启动的探测结果）
  * - 其他平台：Node os 模块
  */
 async function getSystemInfoFields(): Promise<{ bios_id: string; os_version: string; os_name: string }> {
