@@ -9,16 +9,10 @@
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
 import { ipcInvoke } from './ipc';
+import type { AuthData, AuthStore } from '@shared/auth';
+export type { AccountType, AuthAccount, AuthData, AuthStore } from '@shared/auth';
 
 // ==================== 旧版单账号（Koring 启动器账号 / 兼容保留）====================
-
-export interface AuthData {
-  username: string;
-  uuid: string;
-  accessToken: string;
-  refreshToken: string;
-  xboxProfile: string;
-}
 
 export async function getAuth(): Promise<AuthData> {
   return ipcInvoke<AuthData>('auth:get');
@@ -33,31 +27,6 @@ export async function deleteAuth(): Promise<void> {
 }
 
 // ==================== 多账号注册表（游戏账号）====================
-
-// 账号类型：offline 离线 / microsoft 微软 / littleskin 皮肤站
-export type AccountType = 'offline' | 'microsoft' | 'littleskin';
-
-// 单个游戏账号（与主进程 AuthAccount 同构）
-export interface AuthAccount {
-  id: string;
-  type: AccountType;
-  username: string;
-  uuid: string;
-  accessToken?: string;
-  refreshToken?: string;
-  clientToken?: string;
-  xboxProfile?: string;
-  avatarUrl?: string;
-  addedAt: number;
-  lastLoginAt: number;
-}
-
-// 多账号注册表
-export interface AuthStore {
-  version: 2;
-  activeAccountId: string | null;
-  accounts: AuthAccount[];
-}
 
 // 读取账号列表（含旧文件迁移）
 export async function listAccounts(): Promise<AuthStore> {

@@ -8,7 +8,7 @@
 // 未经允许的情况下删除此版权头可能会受到民事指控
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { Task } from "@/types/task";
 import { useTaskStore } from "@/stores/taskStore";
 import { Button } from "@/components/ui/button";
@@ -69,7 +69,11 @@ interface TaskCardProps {
   surface?: "default" | "glass";
 }
 
-export function TaskCard({ task, surface = "default" }: TaskCardProps) {
+/**
+ * 任务卡片。用 memo 包一层：任务列表里只有收到更新的那个任务对象会换引用
+ * （taskStore 只替换变化的那一项），其它卡片在进度推送时直接跳过重渲染。
+ */
+export const TaskCard = memo(function TaskCard({ task, surface = "default" }: TaskCardProps) {
   const alwaysShowDetails = useConfigStore(
     (s) => s.config.advanced.alwaysShowInstallDetails === true
   );
@@ -262,4 +266,4 @@ export function TaskCard({ task, surface = "default" }: TaskCardProps) {
       )}
     </div>
   );
-}
+});

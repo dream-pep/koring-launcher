@@ -4,11 +4,13 @@ import { BUILD_COMMIT, BUILD_ID } from "@/lib/buildInfo";
 import { useUpdateStore } from "@/stores/updateStore";
 import { useRouteStore } from "@/stores/routeStore";
 import { useDevStore } from "@/stores/devStore";
-import Silk from "@/components/silk/Silk";
 import { FadeText } from "@/components/ui/fade-text";
 import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+
+// Silk 只是装饰层：按需加载，不进入启动包（VersionCard 经由全局更新弹窗在启动时就被引用）
+const Silk = lazy(() => import("@/components/silk/Silk"));
 
 const modeColors: Record<string, string> = {
   dev: "#F59E0B",

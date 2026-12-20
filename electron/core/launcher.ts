@@ -83,6 +83,46 @@ function normalizeStandaloneVersion(
   return { originalMinecraftVersion: minecraftVersion };
 }
 
+/** 游戏输出合并转发：最多攒 200ms 或 64KB 再发一次，避免整局游戏逐块 IPC */
+const OUTPUT_FLUSH_MS = 200;
+const OUTPUT_FLUSH_CHARS = 64 * 1024;
+
+/**
+ * stdout / stderr 合并器。
+ * 连续同一来源的块拼成一条，来源切换时另起一条，因此跨流顺序与内容逐字保持不变；
+ * 仍沿用「整块全是空白就丢弃」的原判定（按块判断）。
+ */
+function createOutputBatcher(onEvent: ((event: LaunchEvent) => void) | undefined) {
+  let segments: { event: 'stdout' | 'stderr'; parts: string[] }[] = [];
+  let size = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (!segments.length) return;
+    const out = segments;
+    segments = [];
+    size = 0;
+    for (const segment of out) {
+      onEvent?.({ event: segment.event, message: segment.parts.join('') });
+    }
+  };
+
+  const push = (event: 'stdout' | 'stderr', message: string) => {
+    const last = segments[segments.length - 1];
+    if (last && last.event === event) last.parts.push(message);
+    else segments.push({ event, parts: [message] });
+    size += message.length;
+    if (size >= OUTPUT_FLUSH_CHARS) flush();
+    else if (!timer) timer = setTimeout(flush, OUTPUT_FLUSH_MS);
+  };
+
+  return { push, flush };
+}
+
 /**
  * 统一游戏启动入口：
  * 实例信息 → 版本解析 → Java 解析 → 配置映射（buildLaunchOptions）→ @xmcl/core launch
@@ -140,23 +180,28 @@ export async function launchGame(options: LaunchGameOptions): Promise<GameLaunch
     },
   });
 
-  // 6. 事件监听
+  // 6. 事件监听（状态事件发出前先冲刷已攒的输出，保证顺序不变）
+  const output = createOutputBatcher(onEvent);
   const watcher = createMinecraftProcessWatcher(mcProcess);
   watcher.on('minecraft-window-ready', () => {
+    output.flush();
     onEvent?.({ event: 'window-ready' });
   });
   watcher.on('minecraft-exit', ({ code }) => {
+    output.flush();
     onEvent?.({ event: 'exit', code });
   });
 
   mcProcess.stdout?.on('data', (chunk: Buffer) => {
     const message = chunk.toString();
-    if (message.trim()) onEvent?.({ event: 'stdout', message });
+    if (message.trim()) output.push('stdout', message);
   });
   mcProcess.stderr?.on('data', (chunk: Buffer) => {
     const message = chunk.toString();
-    if (message.trim()) onEvent?.({ event: 'stderr', message });
+    if (message.trim()) output.push('stderr', message);
   });
+  mcProcess.stdout?.on('end', output.flush);
+  mcProcess.stderr?.on('end', output.flush);
 
   // 7. playtime 累计（游戏进程退出时）
   const startTime = Date.now();

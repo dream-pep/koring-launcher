@@ -15,6 +15,8 @@ import { useTerracottaStore } from "@/stores/terracottaStore";
 import { useJoinNotice } from "@/pages/play-link/useJoinNotice";
 import { installPointerOrigin } from "@/lib/pointer-origin";
 import clsx from "clsx";
+import { LazyMotion } from "motion/react";
+import { loadMotionFeatures } from "@/lib/motion-features";
 
 interface RootLayoutProps {
   children: ReactNode;
@@ -80,8 +82,11 @@ export function RootLayout({
         showClose={showClose}
       />
 
-      {/* Layer 90: 任务面板（Windows 通知中心式右侧浮层） */}
-      <TaskPanel />
+      {/* Layer 90: 任务面板（Windows 通知中心式右侧浮层）
+          LazyMotion：motion 的动画特性包在首次渲染后异步加载，不进入启动包 */}
+      <LazyMotion features={loadMotionFeatures}>
+        <TaskPanel />
+      </LazyMotion>
 
       {/* Global confirm dialog */}
       <ConfirmDialog />

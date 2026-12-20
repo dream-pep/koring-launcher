@@ -8,6 +8,9 @@ import { useInstanceStore } from "@/stores/instanceStore";
 import { useTaskStore } from "@/stores/taskStore";
 import { useWidgetConsentStore } from "./widget-consent-store";
 
+/** 未申请 task.activity 的小组件使用的空任务列表（固定引用，不随任务推送变化） */
+const NO_TASKS: Task[] = [];
+
 export type WidgetDataScope =
   | "instance.current"
   | "instance.playtime"
@@ -96,7 +99,8 @@ interface WidgetDataSource {
   currentInstance: InstanceInfo | null;
   tasks: Task[];
   username: string | null;
-  update: UpdateConfig;
+  /** 未申请 launcher.status 时为 null */
+  update: UpdateConfig | null;
   appVersion: string;
 }
 
@@ -187,9 +191,9 @@ function buildWidgetData(
   if (wanted.has("launcher.status")) {
     data.launcherStatus = {
       version: source.appVersion || "",
-      updateState: source.update.state || "idle",
-      updateVersion: source.update.version || "",
-      updatePercent: Number(source.update.percent) || 0,
+      updateState: source.update?.state || "idle",
+      updateVersion: source.update?.version || "",
+      updatePercent: Number(source.update?.percent) || 0,
     };
   }
 
@@ -273,11 +277,15 @@ export function useWidgetData(
   scopes: WidgetDataScope[]
 ) {
   const permission = useConfigStore((s) => s.config.widgets.permissions[instanceId]);
+  // 只订阅授权范围用得到的数据：任务进度、更新下载进度推送频繁，
+  // 不需要它们的小组件（最近游玩、账户等）不应跟着一起重渲染。
+  const wantsTasks = scopes.includes("task.activity");
+  const wantsUpdate = scopes.includes("launcher.status");
   const instances = useInstanceStore((s) => s.instances);
   const currentInstance = useInstanceStore((s) => s.currentInstance);
-  const tasks = useTaskStore((s) => s.tasks);
+  const tasks = useTaskStore((s) => (wantsTasks ? s.tasks : NO_TASKS));
   const user = useAuthStore((s) => s.user);
-  const update = useConfigStore((s) => s.config.update);
+  const updateConfig = useConfigStore((s) => (wantsUpdate ? s.config.update : null));
   const appVersion = useConfigStore((s) => s.config.appVersion);
 
   const scopesKey = scopes.join("|");
@@ -307,12 +315,12 @@ export function useWidgetData(
         currentInstance,
         tasks,
         username: user?.username ?? null,
-        update,
+        update: updateConfig,
         appVersion,
       },
       scopes
     );
-  }, [status, instances, currentInstance, tasks, user, update, appVersion, scopesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [status, instances, currentInstance, tasks, user, updateConfig, appVersion, scopesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return { status, data, requestAccess };
 }

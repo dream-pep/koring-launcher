@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import type { TcSnapshot } from "@/api/terracotta";
-import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
+import { AreaLineChart } from "@/components/ui/chart";
 import { cn } from "@/lib/utils";
 import { useTerracottaStore } from "@/stores/terracottaStore";
 
@@ -76,10 +75,6 @@ export function NetworkStatus({ snapshot }: { snapshot: TcSnapshot }) {
   const tierKey = DIFFICULTY_TIER[snapshot.difficulty?.toUpperCase?.() ?? ""] ?? tierFromLatency(latency);
   const quality = QUALITY[tierKey];
 
-  const chartConfig: ChartConfig = {
-    latency: { label: "链路耗时", color: quality.color },
-  };
-
   /** 采样：真实取 500ms 轮询的 /state 往返耗时，反映链路抖动 */
   const [samples, setSamples] = useState<number[]>([]);
   const lastSampleRef = useRef(0);
@@ -94,42 +89,22 @@ export function NetworkStatus({ snapshot }: { snapshot: TcSnapshot }) {
     const list = samples.length > 0 ? samples : [Math.max(latency, 1)];
     // 少于两个点时折线画不出来，补一个同值点保证有基线
     const values = list.length === 1 ? [list[0], list[0]] : list;
-    return values.map((value, index) => ({ index, latency: value }));
+    return values;
   }, [samples, latency]);
 
   return (
     <>
       {/* 背景折线图：绝对定位贴在卡片下半部分，无内边距、无坐标轴 */}
-      <ChartContainer
-        config={chartConfig}
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-0 aspect-auto h-1/2 w-full [&_.recharts-responsive-container]:h-full"
-      >
-        <AreaChart data={data} margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={quality.color} stopOpacity={0.35} />
-              <stop offset="100%" stopColor={quality.color} stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <CartesianGrid vertical={false} stroke="currentColor" strokeOpacity={0.06} />
-          <XAxis dataKey="index" hide />
-          {/* 顶部留 2 倍余量：避免数据几乎持平时折线贴在最上沿看不见 */}
-          <YAxis hide domain={[0, (max: number) => Math.max(Math.ceil(max * 2), 10)]} />
-          <Area
-            type="monotone"
-            dataKey="latency"
-            stroke={quality.color}
-            strokeWidth={2}
-            fill={`url(#${gradientId})`}
-            dot={false}
-            activeDot={false}
-            isAnimationActive
-            animationBegin={0}
-            animationDuration={450}
-            animationEasing="ease-out"
-          />
-        </AreaChart>
-      </ChartContainer>
+      <AreaLineChart
+        values={data}
+        // 顶部留 2 倍余量：避免数据几乎持平时折线贴在最上沿看不见
+        domainMax={(max) => Math.max(Math.ceil(max * 2), 10)}
+        color={quality.color}
+        gradientId={gradientId}
+        strokeWidth={2}
+        animationDuration={450}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-0 aspect-auto h-1/2 w-full"
+      />
 
       {/* 前景信息：标题 + 质量档位（紧贴标题下方） */}
       <div className="relative z-10 flex items-start justify-between gap-3">

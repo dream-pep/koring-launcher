@@ -80,10 +80,44 @@ function saveHistory(tasks: Task[]) {
 // Sidecar event listener cache
 const eventListeners = new Map<string, () => void>();
 
+/** 进度是否相同（主进程会连续推送同样的进度，逐字段比较避免无意义的更新） */
+function sameProgress(a: TaskProgress | undefined, b: TaskProgress | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.current === b.current && a.total === b.total && a.stage === b.stage;
+}
+
+/**
+ * 给指定任务打补丁，返回新的任务数组；补丁没有带来任何变化（或任务不存在）时原样返回 tasks。
+ * 只替换变化的那一项，其余任务对象保持引用不变，列表行可以靠引用比较跳过重渲染。
+ */
+function patchTasks(tasks: Task[], taskId: string, patch: Partial<Task>): Task[] {
+  const index = tasks.findIndex((t) => t.id === taskId);
+  if (index < 0) return tasks;
+  const current = tasks[index];
+  let changed = false;
+  for (const key of Object.keys(patch) as (keyof Task)[]) {
+    const same =
+      key === "progress"
+        ? sameProgress(current.progress, patch.progress)
+        : Object.is(current[key], patch[key]);
+    if (!same) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return tasks;
+  const next = tasks.slice();
+  next[index] = { ...current, ...patch };
+  return next;
+}
+
 function updateTask(taskId: string, patch: Partial<Task>) {
-  useTaskStore.setState((state) => ({
-    tasks: state.tasks.map((t) => (t.id === taskId ? { ...t, ...patch } : t)),
-  }));
+  useTaskStore.setState((state) => {
+    const tasks = patchTasks(state.tasks, taskId, patch);
+    // 没有变化时返回原 state：zustand 据此跳过通知，订阅者不会重渲染
+    return tasks === state.tasks ? state : { tasks };
+  });
 }
 
 function listenToSidecarEvents(taskId: string) {
@@ -484,11 +518,7 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
     const ctx: TaskContext = {
       updateProgress: (progress: TaskProgress) => {
-        set((state) => ({
-          tasks: state.tasks.map((t) =>
-            t.id === id ? { ...t, progress } : t,
-          ),
-        }));
+        updateTask(id, { progress });
       },
       addLog: (level: TaskLog["level"], message: string) => {
         const log: TaskLog = { time: Date.now(), level, message };

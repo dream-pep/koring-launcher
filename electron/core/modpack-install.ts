@@ -3,8 +3,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 
+import { getConfig } from '../config';
 import { getModVersions, type ModVersionResult } from './modrinth';
 import { downloadFileWithRetry, fileMatches } from './content-install';
+import { sanitizeThreads } from './download-options';
 import {
   createInstance,
   getInstanceInfo,
@@ -41,6 +43,8 @@ export interface ModpackInstallProgress {
 export interface ModpackInstallCallbacks {
   signal?: AbortSignal;
   onProgress?: (progress: ModpackInstallProgress) => void;
+  /** 内容文件同时下载数；缺省取下载设置 maxConcurrentDownloads（默认 10） */
+  concurrency?: number;
 }
 
 export interface ModpackInstallResult {
@@ -86,20 +90,74 @@ function runtimeFromDependencies(dependencies: Record<string, string>): Instance
   return runtime;
 }
 
-function extractOverrides(
-  zip: Record<string, Uint8Array>,
+/** 单批解压的未压缩字节上限：每批同步解压的耗时有限，批与批之间让出事件循环 */
+const OVERRIDE_BATCH_BYTES = 4 * 1024 * 1024;
+
+/** 只解压 zip 里指定的单个条目（不存在返回 undefined） */
+function readZipEntry(zipData: Uint8Array, entryName: string): Uint8Array | undefined {
+  return unzipSync(zipData, { filter: (file) => file.name === entryName })[entryName];
+}
+
+/**
+ * 应用 overrides：按前缀顺序、zip 内条目顺序写出（后写覆盖先写，与整包解压后逐个写入一致）。
+ * 不再一次性解压整包：先只读目录拿到条目清单，再按约 4MB 一批解压并异步写盘，
+ * 避免大整合包解压时长时间卡住主进程，也不用同时在内存里放下全部解压结果。
+ */
+async function extractOverrides(
+  zipData: Uint8Array,
   dataDir: string,
   prefixes: string[]
-): void {
+): Promise<void> {
+  // 只收集条目名与大小，不解压
+  const listed: { name: string; size: number }[] = [];
+  unzipSync(zipData, {
+    filter: (file) => {
+      listed.push({ name: file.name, size: file.originalSize });
+      return false;
+    },
+  });
+
+  // 说明：每批调用 unzipSync 只会遍历中央目录做过滤，真正解压的只有本批条目，
+  // 所以额外开销是「批数 × 条目数」次名字比较，不是重复解压整个包。
+  // 批大小按条目头里声明的解压后大小估算；声明值不可信时单批可能超出预算，
+  // 但不会比旧实现（一次解压整个包）占用更多内存。
   for (const prefix of prefixes) {
-    for (const [entryName, bytes] of Object.entries(zip)) {
-      if (!entryName.startsWith(prefix) || entryName.endsWith('/')) continue;
-      const relativePath = entryName.slice(prefix.length);
-      const target = safeJoin(dataDir, relativePath);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, Buffer.from(bytes));
+    // 同名条目只处理一次：与旧实现一致，按首次出现的位置写出、内容取最后一个同名条目
+    const seen = new Set<string>();
+    const wanted = listed.filter((entry) => {
+      if (!entry.name.startsWith(prefix) || entry.name.endsWith('/') || seen.has(entry.name)) return false;
+      seen.add(entry.name);
+      return true;
+    });
+    let index = 0;
+    while (index < wanted.length) {
+      const batch = new Set<string>();
+      const order: string[] = [];
+      let bytes = 0;
+      while (index < wanted.length && (order.length === 0 || bytes + wanted[index].size <= OVERRIDE_BATCH_BYTES)) {
+        const entry = wanted[index];
+        index += 1;
+        bytes += entry.size;
+        order.push(entry.name);
+        batch.add(entry.name);
+      }
+      const files = unzipSync(zipData, { filter: (file) => batch.has(file.name) });
+      for (const entryName of order) {
+        const bytesOfEntry = files[entryName];
+        if (!bytesOfEntry) continue;
+        const relativePath = entryName.slice(prefix.length);
+        const target = safeJoin(dataDir, relativePath);
+        await fs.promises.mkdir(path.dirname(target), { recursive: true });
+        await fs.promises.writeFile(target, bytesOfEntry);
+      }
     }
   }
+}
+
+/** 一个下载单元：同一目标路径的文件归为一组按原顺序串行处理，其余组并发 */
+interface ContentJob {
+  target: string;
+  files: { file: MrpackFile; urls: string[] }[];
 }
 
 /**
@@ -139,8 +197,8 @@ export async function installModpack(
 
     checkAborted(options.signal);
     options.onProgress?.({ stage: 'resolving', current: 0, total: 0, message: '正在解析整合包…' });
-    const zip = unzipSync(new Uint8Array(fs.readFileSync(path.join(tempDir, 'pack.mrpack'))));
-    const indexEntry = zip['modrinth.index.json'];
+    const zipData = new Uint8Array(await fs.promises.readFile(path.join(tempDir, 'pack.mrpack')));
+    const indexEntry = readZipEntry(zipData, 'modrinth.index.json');
     if (!indexEntry) throw new Error('不是有效的 mrpack 整合包');
     const index = JSON.parse(strFromU8(indexEntry)) as MrpackIndex;
     const runtime = runtimeFromDependencies(index.dependencies ?? {});
@@ -183,14 +241,32 @@ export async function installModpack(
       message: '正在下载整合包内容…',
     });
 
+    // 先整体校验路径与下载地址（任一不合法直接报错，不先下载一部分）
+    const jobsByTarget = new Map<string, ContentJob>();
     for (const file of files) {
-      checkAborted(options.signal);
       const target = safeJoin(dataDir, file.path);
-      const filename = path.basename(target);
-      const destDir = path.dirname(target);
       const urls = file.downloads?.filter(Boolean) ?? [];
       if (urls.length === 0) throw new Error(`整合包文件缺少下载地址：${file.path}`);
+      const job = jobsByTarget.get(target) ?? { target, files: [] };
+      job.files.push({ file, urls });
+      jobsByTarget.set(target, job);
+    }
+    const jobs = [...jobsByTarget.values()];
 
+    // 按下载设置的并发数同时下载；任一文件最终失败即停止派发并中断其余下载
+    const concurrency = sanitizeThreads(options.concurrency ?? getConfig().download?.maxConcurrentDownloads);
+    const internal = new AbortController();
+    const forwardAbort = () => internal.abort();
+    if (options.signal?.aborted) internal.abort();
+    options.signal?.addEventListener('abort', forwardAbort, { once: true });
+
+    let failed = false;
+    let firstError: unknown;
+    let nextJob = 0;
+
+    const downloadOne = async (target: string, file: MrpackFile, urls: string[]) => {
+      const filename = path.basename(target);
+      const destDir = path.dirname(target);
       const spec = {
         filename,
         url: urls[0],
@@ -198,29 +274,54 @@ export async function installModpack(
         primary: true,
         hashes: file.hashes,
       };
-      if (!(await fileMatches(target, spec))) {
-        let lastError: unknown;
-        let downloaded = false;
-        for (const url of urls) {
-          try {
-            await downloadFileWithRetry(url, destDir, filename, { ...spec, url }, options.signal);
-            downloaded = true;
-            break;
-          } catch (error) {
-            lastError = error;
-            if (options.signal?.aborted) throw error;
-          }
+      if (await fileMatches(target, spec)) return;
+      let lastError: unknown;
+      for (const url of urls) {
+        try {
+          await downloadFileWithRetry(url, destDir, filename, { ...spec, url }, internal.signal);
+          return;
+        } catch (error) {
+          lastError = error;
+          if (internal.signal.aborted) throw error;
         }
-        if (!downloaded) throw lastError;
       }
-      currentBytes += file.fileSize ?? 0;
-      options.onProgress?.({
-        stage: 'downloading-content',
-        current: currentBytes,
-        total: totalBytes,
-        message: '正在下载整合包内容…',
-      });
+      throw lastError;
+    };
+
+    const worker = async () => {
+      while (!failed && nextJob < jobs.length) {
+        const job = jobs[nextJob];
+        nextJob += 1;
+        try {
+          for (const { file, urls } of job.files) {
+            checkAborted(options.signal);
+            if (failed) return;
+            await downloadOne(job.target, file, urls);
+            currentBytes += file.fileSize ?? 0;
+            options.onProgress?.({
+              stage: 'downloading-content',
+              current: currentBytes,
+              total: totalBytes,
+              message: '正在下载整合包内容…',
+            });
+          }
+        } catch (error) {
+          if (!failed) {
+            failed = true;
+            firstError = error;
+            internal.abort();
+          }
+          return;
+        }
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, () => worker()));
+    } finally {
+      options.signal?.removeEventListener('abort', forwardAbort);
     }
+    if (failed) throw firstError;
 
     checkAborted(options.signal);
     options.onProgress?.({
@@ -229,7 +330,7 @@ export async function installModpack(
       total: 0,
       message: '正在应用整合包配置…',
     });
-    extractOverrides(zip, dataDir, ['overrides/', 'client-overrides/']);
+    await extractOverrides(zipData, dataDir, ['overrides/', 'client-overrides/']);
 
     return {
       instance: getInstanceInfo(name, gamePath),

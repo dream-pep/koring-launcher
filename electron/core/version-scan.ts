@@ -1,5 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import type { ScannedVersion } from '../shared/version-scan';
+export type { ScannedVersion } from '../shared/version-scan';
 
 /**
  * 版本目录扫描 / 版本 JSON 解析的纯逻辑模块。
@@ -52,15 +54,74 @@ const LOADER_PATTERNS: [LoaderKey, RegExp][] = [
   ['optifine', /^optifine:OptiFine:([\w.]+)/],
 ];
 
+// ==================== 版本 JSON 解析缓存 ====================
+
+/** 缓存条目上限（LRU，按插入/命中顺序淘汰最久未用） */
+const JSON_CACHE_MAX_ENTRIES = 500;
+/** 超过该体积的文件不进缓存（避免大体积资源索引常驻内存） */
+const JSON_CACHE_MAX_FILE_BYTES = 4 * 1024 * 1024;
+
+interface CachedJson {
+  mtimeMs: number;
+  size: number;
+  value: unknown;
+}
+
+/**
+ * 已解析 JSON 的进程内缓存：key = 绝对路径，命中条件 = mtimeMs 与 size 都未变。
+ * 实例列表 / 目录扫描会对同一批版本 JSON 反复读取解析，缓存后只剩一次 stat。
+ *
+ * 注意：命中时返回的是同一个对象，调用方只读不改（本模块与 launch-target / instance 均如此）。
+ */
+const jsonCache = new Map<string, CachedJson>();
+
+function rememberJson(key: string, entry: CachedJson): void {
+  jsonCache.delete(key);
+  jsonCache.set(key, entry);
+  while (jsonCache.size > JSON_CACHE_MAX_ENTRIES) {
+    const oldest = jsonCache.keys().next().value;
+    if (oldest === undefined) break;
+    jsonCache.delete(oldest);
+  }
+}
+
+/** 清空版本 JSON 缓存（一般无需调用：文件变化会按 mtime/size 自动失效） */
+export function clearVersionJsonCache(): void {
+  jsonCache.clear();
+}
+
 export function readVersionJson<T = VersionJsonLite>(file: string): T | null {
+  const key = path.resolve(file);
+  let stat: fs.Stats;
   try {
-    const raw = fs.readFileSync(file, 'utf-8');
-    const json = JSON.parse(raw);
-    if (!json || typeof json !== 'object') return null;
-    return json as T;
+    stat = fs.statSync(key);
   } catch {
+    jsonCache.delete(key);
     return null;
   }
+  const cached = jsonCache.get(key);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    // 刷新 LRU 顺序
+    jsonCache.delete(key);
+    jsonCache.set(key, cached);
+    return cached.value as T | null;
+  }
+
+  let value: unknown = null;
+  try {
+    const raw = fs.readFileSync(key, 'utf-8');
+    const json = JSON.parse(raw);
+    value = json && typeof json === 'object' ? json : null;
+  } catch {
+    value = null;
+  }
+  // 读取/解析失败不缓存：Windows 上文件可能只是被杀毒软件短暂锁定或正在写入，下次扫描应重试
+  if (value !== null && stat.isFile() && stat.size <= JSON_CACHE_MAX_FILE_BYTES) {
+    rememberJson(key, { mtimeMs: stat.mtimeMs, size: stat.size, value });
+  } else {
+    jsonCache.delete(key);
+  }
+  return value as T | null;
 }
 
 /** 从版本 JSON 检测 mod 加载器（用于 UI 徽章） */
@@ -162,21 +223,6 @@ export function readVersionChain(versionsDir: string, id: string, maxDepth = 10)
   return { chain, rootId: chain[chain.length - 1] || id, loaders, assetIndex, warnings };
 }
 
-/** 扫描目录中已安装版本的信息 */
-export interface ScannedVersion {
-  id: string;
-  type: string;
-  releaseTime?: string;
-  /** JAR 文件是否存在 */
-  hasJar: boolean;
-  /** JSON 文件是否存在 */
-  hasJson: boolean;
-  /** 检测到的 mod 加载器 */
-  loaders: string[];
-  /** 是否健康（JSON + JAR 都存在） */
-  healthy: boolean;
-}
-
 /** 扫描指定目录，返回 versions 子目录中所有已安装版本的详细信息 */
 export function scanGameDirectories(gamePath: string, limit = 500): ScannedVersion[] {
   const versionsPath = path.join(gamePath, 'versions');
@@ -197,15 +243,14 @@ export function scanGameDirectories(gamePath: string, limit = 500): ScannedVersi
         let type = 'unknown';
         let releaseTime: string | undefined;
 
-        if (hasJson) {
-          const json = readVersionJson(jsonPath);
-          if (json) {
-            type = json.type || 'unknown';
-            releaseTime = json.releaseTime;
-          }
+        // 同一份 JSON 只解析一次：类型 / 发布时间 / 加载器徽章都从它取
+        const json = hasJson ? readVersionJson(jsonPath) : null;
+        if (json) {
+          type = json.type || 'unknown';
+          releaseTime = json.releaseTime;
         }
 
-        const loaders = hasJson ? detectLoaders(jsonPath) : [];
+        const loaders = hasJson ? detectLoadersFromJson(json) : [];
         const healthy = hasJson && hasJar;
 
         return { id, type, releaseTime, hasJar, hasJson, loaders, healthy };

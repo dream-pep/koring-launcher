@@ -13,17 +13,11 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import electron from 'electron';
 import { readSecureJson, writeSecureJson } from './core/secure-store';
+import type { AuthAccount, AuthData, AuthStore } from './shared/auth';
+export type { AccountType, AuthAccount, AuthData, AuthStore } from './shared/auth';
 const { app } = electron;
 
 // ==================== 旧版单账号结构（Koring 启动器账号复用）====================
-
-export interface AuthData {
-  username: string;
-  uuid: string;
-  accessToken: string;
-  refreshToken: string;
-  xboxProfile: string;
-}
 
 /**
  * 认证文件路径（与配置一致）：
@@ -63,39 +57,6 @@ export function deleteAuth(): void {
 }
 
 // ==================== 多账号注册表（游戏账号）====================
-
-// 账号类型：offline 离线 / microsoft 微软 / littleskin 皮肤站
-export type AccountType = 'offline' | 'microsoft' | 'littleskin';
-
-// 单个游戏账号
-export interface AuthAccount {
-  /** 唯一标识（crypto.randomUUID） */
-  id: string;
-  type: AccountType;
-  /** 游戏内昵称 */
-  username: string;
-  /** 带横线的 36 位 UUID */
-  uuid: string;
-  /** 访问令牌（LittleSkin / 微软） */
-  accessToken?: string;
-  /** 刷新令牌（微软 / Koring） */
-  refreshToken?: string;
-  /** LittleSkin Yggdrasil clientToken */
-  clientToken?: string;
-  /** 微软 Xbox 档案（JSON 字符串） */
-  xboxProfile?: string;
-  /** 头像地址（可空，前端有兜底） */
-  avatarUrl?: string;
-  addedAt: number;
-  lastLoginAt: number;
-}
-
-// 多账号注册表（游戏账号独立文件，避免与 Koring 启动器账号文件争用）
-export interface AuthStore {
-  version: 2;
-  activeAccountId: string | null;
-  accounts: AuthAccount[];
-}
 
 /**
  * 判断一份「旧版单账号数据」是不是 Koring Account 而不是游戏账户。

@@ -6,55 +6,16 @@ import * as os from 'os';
 import semver from 'semver';
 import { getConfig, updateConfig, flushConfig } from './config';
 import { createLogger } from './core/logger';
+import type {
+  ReleaseNotesResult, UpdateChannelDef, UpdateChannelKey, UpdateState, UpdateStatusPayload,
+} from './shared/update';
+export type {
+  ReleaseNotesResult, UpdateChannelDef, UpdateChannelKey, UpdateState, UpdateStatusPayload,
+} from './shared/update';
 
 const { app } = electron;
 
 const log = createLogger('updater');
-
-export type UpdateState =
-  | 'idle'
-  | 'checking'
-  | 'available'
-  | 'not-available'
-  | 'downloading'
-  | 'paused'
-  | 'downloaded'
-  | 'installing'
-  | 'error';
-
-export interface UpdateStatusPayload {
-  state: UpdateState;
-  /** 是否为手动触发（手动触发时前端不弹提示） */
-  manual: boolean;
-  /** 目标版本号 */
-  version?: string;
-  /** 当前安装版本 */
-  currentVersion?: string;
-  percent?: number;
-  transferred?: number;
-  total?: number;
-  bytesPerSecond?: number;
-  /** 当前使用的更新源（github=官方 / 加速源域名） */
-  source?: string;
-  /** 当前更新通道（woker / runner） */
-  channel?: string;
-  /** 安装包是否已通过本地核验（sha512 / 大小） */
-  verified?: boolean;
-  error?: string;
-}
-
-/** 更新通道 key（可扩展：新增通道只需在 UPDATE_CHANNELS 注册） */
-export type UpdateChannelKey = 'woker' | 'runner';
-
-export interface UpdateChannelDef {
-  key: UpdateChannelKey;
-  /** 显示名 */
-  label: string;
-  /** 说明 */
-  desc: string;
-  /** 是否接收预览版（runner 可收 beta；woker 只收正式版） */
-  allowPrerelease: boolean;
-}
 
 /**
  * 更新通道注册表（后期扩展新通道：在此追加一项即可，UI 通过 update:getChannels 动态渲染）。
@@ -68,19 +29,6 @@ const UPDATE_CHANNELS: UpdateChannelDef[] = [
 
 function getChannelDef(key: string): UpdateChannelDef {
   return UPDATE_CHANNELS.find((c) => c.key === key) ?? UPDATE_CHANNELS[0];
-}
-
-export interface ReleaseNotesResult {
-  /** release tag，如 v1.2.0-2608271921 */
-  tag: string;
-  /** 版本号（去 v 前缀） */
-  version: string;
-  /** 发布说明原始 Markdown */
-  notes: string;
-  /** 读取来源：github / 加速源域名 */
-  source: string;
-  /** 是否为最新版本的说明（当前版本无发布说明时回退） */
-  isLatest: boolean;
 }
 
 const OWNER = 'dream-pep';
@@ -170,7 +118,7 @@ export function compareVersionTags(a: string, b: string): number {
  * 更新服务：electron-updater（GitHub provider）+ 加速源兜底。
  * 状态：idle → checking → available → downloading ⇄ paused → downloaded → installing → quitAndInstall
  * 下载控制：CancellationToken 实现暂停（中断）/继续/取消。
- * 进度持久化：每次状态/进度变化写入 Koring.yml 的 update 段（下载与安装进度落盘）。
+ * 进度持久化：状态变化写入 Koring.yml 的 update 段；下载进度只更新内存配置，随状态变化一起落盘。
  */
 class UpdateService {
   private state: UpdateState = 'idle';
@@ -196,6 +144,8 @@ class UpdateService {
   private channelKey: UpdateChannelKey = 'woker';
   /** 更新来源偏好：account（默认，Account 优先、失败回落 GitHub）/ github */
   private sourcePreference: 'account' | 'github' = 'account';
+  /** 上次写盘的关键状态（state/version/source/channel/error），用于跳过仅进度变化的写盘 */
+  private lastPersistedKey = '';
 
   init(listener: (payload: UpdateStatusPayload) => void): void {
     this.listener = listener;
@@ -354,8 +304,17 @@ class UpdateService {
     }
   }
 
-  /** 将当前状态与下载进度写入配置（下载/安装进度落盘） */
+  /**
+   * 将当前状态与下载进度写入配置。
+   * 进度（percent/transferred/total）每秒变化，只更新内存配置；
+   * 状态/版本/来源/通道/错误变化时才写盘（进度随之一起落盘）。
+   */
   private persist(payload: UpdateStatusPayload): void {
+    const meaningful = [
+      payload.state, payload.version ?? '', payload.source ?? 'github', this.channelKey, payload.error ?? '',
+    ].join('\u0000');
+    const save = meaningful !== this.lastPersistedKey;
+    this.lastPersistedKey = meaningful;
     try {
       updateConfig({
         update: {
@@ -368,7 +327,7 @@ class UpdateService {
           channel: this.channelKey,
           error: payload.error ?? '',
         },
-      });
+      }, { save });
     } catch (e) {
       log.warn('[updater] 更新进度写入配置失败:', e);
     }

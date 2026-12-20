@@ -33,69 +33,16 @@ import { listInstallLocations, listInstances, type InstallLocation } from './ins
 import { resolveGamePath } from './paths';
 import { terracottaService } from './terracotta';
 import { forcedUpdateService } from './forced-update';
+import type {
+  StorageEntry, StorageReport, StorageScanProgress, StorageSection, StorageSlice, StorageTone,
+} from '../shared/storage';
+export type {
+  StorageEntry, StorageReport, StorageScanPhase, StorageScanProgress, StorageSection,
+  StorageSlice, StorageTone,
+} from '../shared/storage';
 
 const { app } = electron;
 const log = createLogger('storage');
-
-// ==================== 对外类型 ====================
-
-/** 类别色调：渲染端按 tone 取基础色，location 再按 colorIndex 取色板 */
-export type StorageTone = 'cache' | 'online' | 'update' | 'instance' | 'device' | 'secure' | 'other';
-
-/** 一条占用条目（可为分组行或明细行） */
-export interface StorageEntry {
-  id: string;
-  label: string;
-  path: string;
-  bytes: number;
-  exists: boolean;
-  detail?: string;
-  tone: StorageTone;
-  /** 安装位置专用：色板下标（按位置顺序） */
-  colorIndex?: number;
-  children: StorageEntry[];
-}
-
-export interface StorageSection {
-  id: 'software' | 'instances' | 'device' | 'secure' | 'other';
-  title: string;
-  /** 分类基准色（device / secure / other 三组在长条中各聚合为一片） */
-  tone: StorageTone;
-  bytes: number;
-  entries: StorageEntry[];
-}
-
-/** 圆环图的一片：顶层条目的扁平投影 */
-export interface StorageSlice {
-  id: string;
-  label: string;
-  bytes: number;
-  tone: StorageTone;
-  colorIndex?: number;
-}
-
-export interface StorageReport {
-  sections: StorageSection[];
-  slices: StorageSlice[];
-  totalBytes: number;
-  scannedFiles: number;
-  skipped: number;
-  warnings: string[];
-  userDataPath: string;
-  durationMs: number;
-  scannedAt: number;
-}
-
-export type StorageScanPhase = 'preparing' | 'scanning' | 'aggregating' | 'done';
-
-export interface StorageScanProgress {
-  phase: StorageScanPhase;
-  label: string;
-  current: number;
-  total: number;
-  scannedBytes: number;
-  scannedFiles: number;
-}
 
 // ==================== 基础工具 ====================
 

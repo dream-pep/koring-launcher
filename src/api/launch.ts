@@ -1,17 +1,6 @@
 import { ipcInvoke, onIpcEvent } from './ipc';
-
-/** 启动所需的账户档案（来自 authStore） */
-export interface LaunchProfile {
-  username: string;
-  uuid: string;
-  accessToken?: string;
-}
-
-/** 快速联机目标服务器 */
-export interface LaunchServer {
-  ip: string;
-  port?: number;
-}
+import type { LaunchProfile, LaunchServer } from '@shared/launch-options';
+export type { LaunchProfile, LaunchServer } from '@shared/launch-options';
 
 /** 统一启动接口契约：指定实例 + 游戏根目录 + 账户档案（可选快速联机） */
 export interface LaunchGamePayload {

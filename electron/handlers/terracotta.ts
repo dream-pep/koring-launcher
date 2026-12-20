@@ -68,7 +68,13 @@ export function registerTerracottaHandlers(win: WinRef) {
   });
 
   // 当前完整状态（二进制信息 + 进程状态 + 快照 + 安装状态）
-  ipcMain.handle('terracotta:status', () => guard(() => terracottaService.getStatus()));
+  // 联机服务不在启动器启动时自启：渲染端首次查询状态（打开联机页等）时按需准备并拉起一次
+  ipcMain.handle('terracotta:status', () =>
+    guard(() => {
+      if (isKoringDeviceServiceEnabled()) terracottaService.autoStartOnDemand();
+      return terracottaService.getFreshStatus();
+    }),
+  );
 
   // 运行时下载安装；立即返回当前状态，进度走事件
   ipcMain.handle(

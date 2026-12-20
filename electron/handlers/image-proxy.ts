@@ -1,5 +1,6 @@
 import electron from 'electron';
 import { clearImageCache, getImageCacheInfo, resolveRemoteImage } from '../core/image-proxy';
+import { handleResult } from './ipc-result';
 
 const { ipcMain } = electron;
 
@@ -26,20 +27,8 @@ export function registerImageProxyHandlers() {
   });
 
   // 缓存占用统计（设置 → 存储 → 图片缓存）
-  ipcMain.handle('image:cache-info', () => {
-    try {
-      return { success: true, data: getImageCacheInfo(), error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('image:cache-info', () => getImageCacheInfo(), String);
 
   // 清空图片缓存：只删代理生成的哈希文件，返回释放的文件数与字节数
-  ipcMain.handle('image:cache-clear', () => {
-    try {
-      return { success: true, data: clearImageCache(), error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('image:cache-clear', () => clearImageCache(), String);
 }

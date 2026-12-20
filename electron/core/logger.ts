@@ -12,10 +12,10 @@
 import electron from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
+import type { LogLevel } from '../shared/logger';
+export type { LogLevel } from '../shared/logger';
 
 const { ipcMain, app } = electron;
-
-export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface Logger {
   debug: (msg: string, ...args: unknown[]) => void;
@@ -43,6 +43,8 @@ export function isDebugMode(): boolean {
 
 let logStream: fs.WriteStream | null = null;
 let cachedFilePath: string | null = null;
+/** 当前日志文件已写入的字节数（打开时取文件现有大小，写入时累加），超过上限即轮转 */
+let logBytes = 0;
 
 export function getLogFilePath(): string | null {
   if (!isDebugMode()) return null;
@@ -54,22 +56,50 @@ function openLogStream(): void {
   if (logStream) return;
   const filePath = getLogFilePath();
   if (!filePath) return;
+  logBytes = 0;
+  let truncate = false;
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    if (fs.existsSync(filePath) && fs.statSync(filePath).size > MAX_LOG_BYTES) {
-      try {
-        fs.renameSync(filePath, `${filePath}.old`);
-      } catch {
-        // 轮转失败不阻塞
+    if (fs.existsSync(filePath)) {
+      logBytes = fs.statSync(filePath).size;
+      if (logBytes > MAX_LOG_BYTES) {
+        try {
+          fs.renameSync(filePath, `${filePath}.old`);
+        } catch {
+          // 改名失败（例如被其他程序占用）：直接清空重写，保证日志文件不会无限增长
+          truncate = true;
+        }
+        logBytes = 0;
       }
     }
   } catch {
     // 目录不可用等
   }
-  logStream = fs.createWriteStream(filePath, { flags: 'a', encoding: 'utf8' });
-  logStream.on('error', () => {
-    logStream = null;
+  const stream = fs.createWriteStream(filePath, { flags: truncate ? 'w' : 'a', encoding: 'utf8' });
+  stream.on('error', () => {
+    if (logStream === stream) logStream = null;
   });
+  logStream = stream;
+}
+
+/** 写入一行日志；本次会话内超过上限也会轮转（关闭当前流 → 改名 .old → 重新打开） */
+function writeLogLine(text: string): void {
+  openLogStream();
+  if (!logStream) return;
+  logStream.write(text);
+  logBytes += Buffer.byteLength(text);
+  if (logBytes > MAX_LOG_BYTES && cachedFilePath) {
+    // 先改名再关闭旧流：已打开的句柄跟随文件（POSIX 天然如此；Windows 下 Node 以
+    // FILE_SHARE_DELETE 打开），旧流缓冲中的最后几行照常写进 .old，之后的日志写进新文件
+    const old = logStream;
+    logStream = null;
+    try {
+      fs.renameSync(cachedFilePath, `${cachedFilePath}.old`);
+    } catch {
+      // 改名失败：下次打开时按大小判断，仍改名失败就清空重写
+    }
+    old.end();
+  }
 }
 
 function pad(n: number): string {
@@ -86,12 +116,16 @@ function truncateString(value: string, max: number): string {
   return `${value.slice(0, max)}…(+${value.length - max}字符)`;
 }
 
+/** IPC 参数/结果摘要里按键名隐藏的敏感字段（令牌、密码、设备码等） */
+const SECRET_KEY_RE = /token|password|secret|device_?code|user_?code|code_?verifier|cookie|authorization/i;
+
 function summarizeArg(value: unknown): unknown {
   if (typeof value === 'string') return truncateString(value, 300);
   if (value instanceof Error) return truncateString(value.message, 300);
   if (typeof value === 'object' && value !== null) {
     try {
-      const json = JSON.stringify(value, (_key, v) => {
+      const json = JSON.stringify(value, (key, v) => {
+        if (key && SECRET_KEY_RE.test(key) && v !== null && v !== undefined && v !== '') return '<已隐藏>';
         if (typeof v === 'string') return truncateString(v, 160);
         if (v instanceof Error) return truncateString(v.message, 160);
         if (Array.isArray(v) && v.length > 20) return `[Array(${v.length})]`;
@@ -128,10 +162,7 @@ function write(scope: string, level: LogLevel, args: unknown[]): void {
     else console.debug(line);
   }
   if (!enabled) return;
-  openLogStream();
-  if (logStream) {
-    logStream.write(`${line}\n`);
-  }
+  writeLogLine(`${line}\n`);
 }
 
 function makeLogger(scope: string): Logger {

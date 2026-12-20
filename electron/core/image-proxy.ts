@@ -21,6 +21,8 @@ import * as fs from 'fs';
 import * as net from 'net';
 import * as path from 'path';
 import { createLogger } from './logger';
+import type { ImageCacheInfo, ProxiedImage } from '../shared/image';
+export type { ImageCacheInfo, ProxiedImage } from '../shared/image';
 
 const { app, nativeImage } = electron;
 
@@ -48,17 +50,6 @@ const USER_AGENT = 'koring-launcher-image-proxy';
 const MANAGED_FILE_RE = /^[0-9a-f]{40}\.(jpg|png)$/;
 /** 写入中途残留的临时文件（进程被杀时可能留下） */
 const TMP_FILE_RE = /^[0-9a-f]{40}\.(jpg|png)\.\d+\.tmp$/;
-
-export interface ProxiedImage {
-  /** 内部地址（koring-res://cache/...）；失败为 null */
-  url: string | null;
-  width: number;
-  height: number;
-  bytes: number;
-  /** 是否直接命中了磁盘缓存（未重新抓取） */
-  cached: boolean;
-  error?: string;
-}
 
 /** 图片缓存目录（userData/image-cache） */
 export function imageCacheDir(): string {
@@ -150,6 +141,7 @@ function findCachedFile(dir: string, key: string): { fileName: string; bytes: nu
         try {
           const now = new Date();
           fs.utimesSync(full, now, now);
+          touchCacheIndex(fileName, now.getTime());
         } catch {
           // 时间戳写失败不影响读取
         }
@@ -162,7 +154,41 @@ function findCachedFile(dir: string, key: string): { fileName: string; bytes: nu
   return null;
 }
 
-/** 按文件数与总字节数清理最久未使用的缓存（失败不影响主流程） */
+/** 两次全量目录扫描的最小间隔 */
+const PRUNE_RESCAN_MS = 5 * 60 * 1000;
+
+/**
+ * 缓存目录的内存索引（文件名 → 大小 / mtime），null = 未知需重新扫描。
+ *
+ * 原来每写入一张新图都要列目录并 stat 全部（最多 400 个）文件；现在全量扫描至多 5 分钟一次，
+ * 其间写入 / 命中续期都同步更新索引，超限时按索引里的 mtime 淘汰最久未用的文件。
+ * 淘汰规则与上限（400 个 / 96MB）不变；清空 / 自动清理后索引作废，下次写入重新扫描。
+ */
+let cacheIndex: Map<string, { size: number; mtime: number }> | null = null;
+let cacheIndexScannedAt = 0;
+
+/** 按索引淘汰最久未使用的文件，直到文件数与总字节数都在上限内 */
+function evictByIndex(dir: string, index: Map<string, { size: number; mtime: number }>): void {
+  let total = 0;
+  for (const entry of index.values()) total += entry.size;
+  let count = index.size;
+  if (count <= CACHE_MAX_FILES && total <= CACHE_MAX_BYTES) return;
+  const ordered = [...index.entries()].sort((a, b) => a[1].mtime - b[1].mtime);
+  for (const [file, entry] of ordered) {
+    if (count <= CACHE_MAX_FILES && total <= CACHE_MAX_BYTES) break;
+    try {
+      fs.unlinkSync(path.join(dir, file));
+    } catch (error) {
+      // 已不存在（被别处删掉）等同删除成功；其他删除失败忽略
+      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') continue;
+    }
+    index.delete(file);
+    total -= entry.size;
+    count -= 1;
+  }
+}
+
+/** 按文件数与总字节数清理最久未使用的缓存（全量扫描目录；失败不影响主流程） */
 function pruneCache(dir: string): void {
   let entries: { file: string; size: number; mtime: number }[];
   try {
@@ -174,22 +200,29 @@ function pruneCache(dir: string): void {
         return { file: name, size: stat.size, mtime: stat.mtimeMs };
       });
   } catch {
+    cacheIndex = null;
     return;
   }
-  let total = entries.reduce((sum, e) => sum + e.size, 0);
-  let count = entries.length;
-  if (count <= CACHE_MAX_FILES && total <= CACHE_MAX_BYTES) return;
-  entries.sort((a, b) => a.mtime - b.mtime);
-  for (const entry of entries) {
-    if (count <= CACHE_MAX_FILES && total <= CACHE_MAX_BYTES) break;
-    try {
-      fs.unlinkSync(path.join(dir, entry.file));
-      total -= entry.size;
-      count -= 1;
-    } catch {
-      // 单个文件删除失败忽略
-    }
+  const index = new Map(entries.map((entry) => [entry.file, { size: entry.size, mtime: entry.mtime }]));
+  evictByIndex(dir, index);
+  cacheIndex = index;
+  cacheIndexScannedAt = Date.now();
+}
+
+/** 新写入一张缓存图后调用：索引可用时只按索引淘汰，否则全量扫描 */
+function pruneCacheAfterWrite(dir: string, fileName: string, writtenBytes: number): void {
+  if (!cacheIndex || Date.now() - cacheIndexScannedAt > PRUNE_RESCAN_MS) {
+    pruneCache(dir);
+    return;
   }
+  cacheIndex.set(fileName, { size: writtenBytes, mtime: Date.now() });
+  evictByIndex(dir, cacheIndex);
+}
+
+/** 命中缓存续期 mtime 后同步索引，保证淘汰顺序与磁盘一致 */
+function touchCacheIndex(fileName: string, mtime: number): void {
+  const entry = cacheIndex?.get(fileName);
+  if (entry) entry.mtime = mtime;
 }
 
 // ---------------------------------------------------------------------------
@@ -322,7 +355,7 @@ export async function proxyRemoteImage(rawUrl: string, maxEdge = 640): Promise<P
       }
       fs.writeFileSync(target, encoded);
     }
-    pruneCache(dir);
+    pruneCacheAfterWrite(dir, fileName, encoded.length);
 
     log.debug(`代理图片 ${url.host}${url.pathname} → ${fileName} (${outSize.width}x${outSize.height}, ${encoded.length}B)`);
     return {
@@ -354,13 +387,6 @@ export function resolveRemoteImage(rawUrl: string, maxEdge = 640): Promise<Proxi
 // ---------------------------------------------------------------------------
 // 缓存统计 / 清理（设置 → 存储）
 // ---------------------------------------------------------------------------
-
-export interface ImageCacheInfo {
-  /** 缓存目录绝对路径 */
-  dir: string;
-  bytes: number;
-  files: number;
-}
 
 /** 统计图片缓存占用（目录不存在按 0 处理） */
 export function getImageCacheInfo(): ImageCacheInfo {
@@ -411,6 +437,8 @@ export function clearImageCache(): { removed: number; freedBytes: number } {
   } catch {
     // 目录不存在
   }
+  // 清空后索引作废（可能有删不掉的文件），下次写入时重新扫描
+  cacheIndex = null;
   log.info(`清空图片缓存：${removed} 个文件，释放 ${freedBytes} 字节`);
   return { removed, freedBytes };
 }
@@ -457,6 +485,7 @@ export function sweepImageCache(): { removed: number; freedBytes: number } {
     }
   }
 
+  if (removed > 0) cacheIndex = null;
   if (removed > 0) log.info(`自动清理图片缓存：${removed} 个文件，释放 ${freedBytes} 字节`);
   return { removed, freedBytes };
 }

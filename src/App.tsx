@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import { Suspense, use, useEffect, useState, type ComponentType } from "react";
 import { RootLayout } from "./layouts/RootLayout";
-import { useRouteStore } from "./stores/routeStore";
+import { setRoutePageResolver, useRouteStore, type RouteKey } from "./stores/routeStore";
 import { useTheme } from "./hooks/useTheme";
 import { useConfigStore } from "./stores/configStore";
 import { syncThemeFromConfig } from "./stores/themeStore";
@@ -11,136 +11,123 @@ import { useKoringAuthStore } from "./stores/koringAuthStore";
 import { useDeepLinkStore } from "./stores/deepLinkStore";
 import type { AppConfig } from "./api/config";
 import { Home } from "./pages/home";
-import { Today } from "./pages/today";
-import { PlayLink } from "./pages/play-link";
-import { CreateRoom } from "./pages/play-link/create";
-import { Setting } from "./pages/setting";
-import { SettingLogin } from "./pages/setting/login";
-import { AccountPage } from "./pages/account";
-import { TaskQueue } from "./pages/task-queue";
-import { Store } from "./pages/store";
-import { InstancePage } from "./pages/instance";
-import { UpdatePage } from "./pages/update";
-import { ForcedUpdate } from "./pages/forced-update";
-import { DeviceBlocked } from "./pages/device-blocked";
-import { Debug } from "./pages/debug";
-import { SplashDebug } from "./pages/debug/splash-debug";
-import { DisplayDebug } from "./pages/debug/display-debug";
-import { VersionCardDebug } from "./pages/debug/version-card-debug";
-import { UpdateDebug } from "./pages/debug/update-debug";
-import { TaskDebug } from "./pages/debug/task-debug";
-import { ActivationDebug } from "./pages/debug/activation-debug";
-import { CrashDebug } from "./pages/debug/crash-debug";
-import { ResourceDebug } from "./pages/debug/resource-debug";
-import { RoutesDebug } from "./pages/debug/routes-debug";
-import { AuthDebug } from "./pages/debug/auth-debug";
-import { InstanceDebug } from "./pages/debug/instance-debug";
-import { ModsDebug } from "./pages/debug/mods-debug";
-import { VersionPreviewDebug } from "./pages/debug/version-preview-debug";
-import { TextlessDebug } from "./pages/debug/textless-debug";
-import { ListToolDebug } from "./pages/debug/list-tool-debug";
-import { Oobe } from "./pages/oobe";
-import { OobeLanguage } from "./pages/oobe/step-language";
-import { OobeSetupMode } from "./pages/oobe/setup-mode";
-import { OobeDevice } from "./pages/oobe/step-device";
-import { OobeAgreement } from "./pages/oobe/step-agreement";
-import { OobeAgreementUser, OobeAgreementBeta } from "./pages/oobe/agreement-detail";
-import { OobeCheck } from "./pages/oobe/step-check";
-import { OobeKoringDevice } from "./pages/oobe/step-koring-device";
-import { OobeTheme } from "./pages/oobe/step-theme";
-import { OobeLogin } from "./pages/oobe/step-login";
-import { OobeWelcome } from "./pages/oobe/step-welcome";
-import { OobeVersion } from "./pages/oobe/step-version";
-import { OobeAboutVersion } from "./pages/oobe/about-version";
-import { OobeBetaTest } from "./pages/oobe/step-beta-test";
-import { OobeActivation } from "./pages/oobe/step-activation";
-import { OobeQuickstart } from "./pages/oobe/quickstart";
-import { OobeQuickstartList } from "./pages/oobe/quickstart-list";
-import { OobeQuickstartGame } from "./pages/oobe/quickstart-game";
-import { OobeQuickstartCraeKote } from "./pages/oobe/quickstart-craekote";
-import { OobeQuickstartEnd } from "./pages/oobe/quickstart-end";
-import { OobeFinish } from "./pages/oobe/step-finish";
-import { OobeLegal } from "./pages/oobe/step-legal";
-import { OobeAboutInfo } from "./pages/oobe/about-info";
-import { UpvpComplete } from "./pages/upvp/step-complete";
-import { UpvpDevice } from "./pages/upvp/step-device";
-import { UpvpVersion } from "./pages/upvp/step-version";
-import { UpvpAboutVersion } from "./pages/upvp/about-version";
-import { UpvpCheck } from "./pages/upvp/step-check";
-import { UpvpBetaTest } from "./pages/upvp/step-beta-test";
-import { UpvpActivation } from "./pages/upvp/step-activation";
-import { UpvpFinish } from "./pages/upvp/step-finish";
 import { VERSION } from "./lib/version";
 
-const pageMap = {
-  home: Home,
-  store: Store,
-  today: Today,
-  "play-link": PlayLink,
-  "play-link/create": CreateRoom,
-  setting: Setting,
-  "setting/login": SettingLogin,
-  account: AccountPage,
-  gallery: InstancePage,
-  "task-queue": TaskQueue,
-  update: UpdatePage,
-  "forced-update": ForcedUpdate,
-  "device-blocked": DeviceBlocked,
-  oobe: Oobe,
-  "oobe/language": OobeLanguage,
-  "oobe/setup-mode": OobeSetupMode,
-  "oobe/device": OobeDevice,
-  "oobe/agreement": OobeAgreement,
-  "oobe/agreement-user": OobeAgreementUser,
-  "oobe/agreement-beta": OobeAgreementBeta,
-  "oobe/koring-device": OobeKoringDevice,
-  "oobe/check": OobeCheck,
-  "oobe/theme": OobeTheme,
-  "oobe/login": OobeLogin,
-  "oobe/welcome": OobeWelcome,
-  "oobe/version": OobeVersion,
-  "oobe/about-version": OobeAboutVersion,
-  "oobe/beta-test": OobeBetaTest,
-  "oobe/activation": OobeActivation,
-  "oobe/quickstart": OobeQuickstart,
-  "oobe/quickstart-list": OobeQuickstartList,
-  "oobe/quickstart-game": OobeQuickstartGame,
-  "oobe/quickstart-craekote": OobeQuickstartCraeKote,
-  "oobe/quickstart-end": OobeQuickstartEnd,
-  "oobe/finish": OobeFinish,
-  "oobe/about-info": OobeAboutInfo,
-  "oobe/legal": OobeLegal,
-  upvp: UpvpComplete,
-  "upvp/complete": UpvpComplete,
-  "upvp/device": UpvpDevice,
-  "upvp/version": UpvpVersion,
-  "upvp/about-version": UpvpAboutVersion,
-  "upvp/check": UpvpCheck,
-  "upvp/beta-test": UpvpBetaTest,
-  "upvp/activation": UpvpActivation,
-  "upvp/finish": UpvpFinish,
-  debug: Debug,
-  "debug-splash": SplashDebug,
-  "debug-display": DisplayDebug,
-  "debug-version-card": VersionCardDebug,
-  "debug-update": UpdateDebug,
-  "debug-task": TaskDebug,
-  "debug-activation": ActivationDebug,
-  "debug-crash": CrashDebug,
-  "debug-resource": ResourceDebug,
-  "debug-routes": RoutesDebug,
-  "debug-auth": AuthDebug,
-  "debug-instance": InstanceDebug,
-  "debug-mods": ModsDebug,
-  "debug-version-preview": VersionPreviewDebug,
-  "debug-textless": TextlessDebug,
-  "debug-list-tool": ListToolDebug,
-} as const;
+type PageComponent = ComponentType;
+
+/**
+ * 路由页面按需加载：除首页外每个页面单独成块，第一次进入时才加载。
+ *
+ * 路由切换使用 View Transition（先给旧画面拍快照，再切换状态）。为了不把空白的加载占位
+ * 拍进转场，routeStore 的 navigate/goBack 会先等目标页面模块加载完成再开始转场
+ * （见 setRoutePageResolver）；渲染时直接从已加载缓存里取组件，不会在转场里挂起。
+ */
+const pageLoaders: Record<RouteKey, () => Promise<PageComponent>> = {
+  home: () => Promise.resolve(Home),
+  store: () => import("./pages/store").then((m) => m.Store),
+  today: () => import("./pages/today").then((m) => m.Today),
+  "play-link": () => import("./pages/play-link").then((m) => m.PlayLink),
+  "play-link/create": () => import("./pages/play-link/create").then((m) => m.CreateRoom),
+  setting: () => import("./pages/setting").then((m) => m.Setting),
+  "setting/login": () => import("./pages/setting/login").then((m) => m.SettingLogin),
+  account: () => import("./pages/account").then((m) => m.AccountPage),
+  gallery: () => import("./pages/instance").then((m) => m.InstancePage),
+  "task-queue": () => import("./pages/task-queue").then((m) => m.TaskQueue),
+  update: () => import("./pages/update").then((m) => m.UpdatePage),
+  "forced-update": () => import("./pages/forced-update").then((m) => m.ForcedUpdate),
+  "device-blocked": () => import("./pages/device-blocked").then((m) => m.DeviceBlocked),
+  oobe: () => import("./pages/oobe").then((m) => m.Oobe),
+  "oobe/language": () => import("./pages/oobe/step-language").then((m) => m.OobeLanguage),
+  "oobe/setup-mode": () => import("./pages/oobe/setup-mode").then((m) => m.OobeSetupMode),
+  "oobe/device": () => import("./pages/oobe/step-device").then((m) => m.OobeDevice),
+  "oobe/agreement": () => import("./pages/oobe/step-agreement").then((m) => m.OobeAgreement),
+  "oobe/agreement-user": () => import("./pages/oobe/agreement-detail").then((m) => m.OobeAgreementUser),
+  "oobe/agreement-beta": () => import("./pages/oobe/agreement-detail").then((m) => m.OobeAgreementBeta),
+  "oobe/koring-device": () => import("./pages/oobe/step-koring-device").then((m) => m.OobeKoringDevice),
+  "oobe/check": () => import("./pages/oobe/step-check").then((m) => m.OobeCheck),
+  "oobe/theme": () => import("./pages/oobe/step-theme").then((m) => m.OobeTheme),
+  "oobe/login": () => import("./pages/oobe/step-login").then((m) => m.OobeLogin),
+  "oobe/welcome": () => import("./pages/oobe/step-welcome").then((m) => m.OobeWelcome),
+  "oobe/version": () => import("./pages/oobe/step-version").then((m) => m.OobeVersion),
+  "oobe/about-version": () => import("./pages/oobe/about-version").then((m) => m.OobeAboutVersion),
+  "oobe/beta-test": () => import("./pages/oobe/step-beta-test").then((m) => m.OobeBetaTest),
+  "oobe/activation": () => import("./pages/oobe/step-activation").then((m) => m.OobeActivation),
+  "oobe/quickstart": () => import("./pages/oobe/quickstart").then((m) => m.OobeQuickstart),
+  "oobe/quickstart-list": () => import("./pages/oobe/quickstart-list").then((m) => m.OobeQuickstartList),
+  "oobe/quickstart-game": () => import("./pages/oobe/quickstart-game").then((m) => m.OobeQuickstartGame),
+  "oobe/quickstart-craekote": () => import("./pages/oobe/quickstart-craekote").then((m) => m.OobeQuickstartCraeKote),
+  "oobe/quickstart-end": () => import("./pages/oobe/quickstart-end").then((m) => m.OobeQuickstartEnd),
+  "oobe/finish": () => import("./pages/oobe/step-finish").then((m) => m.OobeFinish),
+  "oobe/about-info": () => import("./pages/oobe/about-info").then((m) => m.OobeAboutInfo),
+  "oobe/legal": () => import("./pages/oobe/step-legal").then((m) => m.OobeLegal),
+  upvp: () => import("./pages/upvp/step-complete").then((m) => m.UpvpComplete),
+  "upvp/complete": () => import("./pages/upvp/step-complete").then((m) => m.UpvpComplete),
+  "upvp/device": () => import("./pages/upvp/step-device").then((m) => m.UpvpDevice),
+  "upvp/version": () => import("./pages/upvp/step-version").then((m) => m.UpvpVersion),
+  "upvp/about-version": () => import("./pages/upvp/about-version").then((m) => m.UpvpAboutVersion),
+  "upvp/check": () => import("./pages/upvp/step-check").then((m) => m.UpvpCheck),
+  "upvp/beta-test": () => import("./pages/upvp/step-beta-test").then((m) => m.UpvpBetaTest),
+  "upvp/activation": () => import("./pages/upvp/step-activation").then((m) => m.UpvpActivation),
+  "upvp/finish": () => import("./pages/upvp/step-finish").then((m) => m.UpvpFinish),
+  debug: () => import("./pages/debug").then((m) => m.Debug),
+  "debug-splash": () => import("./pages/debug/splash-debug").then((m) => m.SplashDebug),
+  "debug-display": () => import("./pages/debug/display-debug").then((m) => m.DisplayDebug),
+  "debug-version-card": () => import("./pages/debug/version-card-debug").then((m) => m.VersionCardDebug),
+  "debug-update": () => import("./pages/debug/update-debug").then((m) => m.UpdateDebug),
+  "debug-task": () => import("./pages/debug/task-debug").then((m) => m.TaskDebug),
+  "debug-activation": () => import("./pages/debug/activation-debug").then((m) => m.ActivationDebug),
+  "debug-crash": () => import("./pages/debug/crash-debug").then((m) => m.CrashDebug),
+  "debug-resource": () => import("./pages/debug/resource-debug").then((m) => m.ResourceDebug),
+  "debug-routes": () => import("./pages/debug/routes-debug").then((m) => m.RoutesDebug),
+  "debug-auth": () => import("./pages/debug/auth-debug").then((m) => m.AuthDebug),
+  "debug-instance": () => import("./pages/debug/instance-debug").then((m) => m.InstanceDebug),
+  "debug-mods": () => import("./pages/debug/mods-debug").then((m) => m.ModsDebug),
+  "debug-version-preview": () => import("./pages/debug/version-preview-debug").then((m) => m.VersionPreviewDebug),
+  "debug-textless": () => import("./pages/debug/textless-debug").then((m) => m.TextlessDebug),
+  "debug-list-tool": () => import("./pages/debug/list-tool-debug").then((m) => m.ListToolDebug),
+};
+
+const loadedPages = new Map<RouteKey, PageComponent>([["home", Home]]);
+const pendingPages = new Map<RouteKey, Promise<PageComponent>>();
+
+function loadPage(key: RouteKey): Promise<PageComponent> {
+  let pending = pendingPages.get(key);
+  if (!pending) {
+    pending = pageLoaders[key]().then((Page) => {
+      loadedPages.set(key, Page);
+      return Page;
+    });
+    // 加载失败（例如安装文件损坏）时允许下次重试
+    pending.catch(() => pendingPages.delete(key));
+    pendingPages.set(key, pending);
+  }
+  return pending;
+}
+
+// 已加载返回 null（可立即切换），否则返回加载中的 Promise
+setRoutePageResolver((key) => (loadedPages.has(key) ? null : loadPage(key)));
+
+/** 启动后空闲时预取的主导航页面 */
+const PREFETCH_PAGES: RouteKey[] = ["store", "gallery", "setting", "play-link", "today"];
+
+/** 兜底：路由已切换但页面尚未加载（正常导航不会走到这里），挂起直到加载完成 */
+function PendingPage({ routeKey }: { routeKey: RouteKey }) {
+  const Page = use(loadPage(routeKey));
+  return <Page />;
+}
+
+/** 启动兜底时长：超过它仍未拿到配置就按默认配置显示首页 */
+const BOOT_TIMEOUT = 5000;
 
 function App() {
   useTheme();
   const current = useRouteStore((s) => s.current);
-  const Page = pageMap[current];
+  const Page = loadedPages.get(current);
+  // 启动去向（OOBE / 更新引导 / 实例页 / 首页）确定之前不渲染页面：
+  // 否则首页会先按默认配置挂载并跑一遍副作用（读取实例列表等），随后又被立即切走。
+  // 这段时间主窗口仍被启动画面（splash，至少 1.5 秒）遮住，用户看不到差别。
+  // 没有 electronAPI（纯浏览器调试）时不会有配置推送，直接渲染。
+  const [booted, setBooted] = useState(() => !window.electronAPI);
   const configLoaded = useConfigStore((s) => s.loaded);
   const oobePending = useConfigStore((s) => s.config.oobe);
 
@@ -172,6 +159,18 @@ function App() {
     let done = false;
     let cancelled = false;
 
+    // 启动去向已确定：目标页加载完成后直接切过去（此前内容区留空，没有可转场的旧画面），然后才渲染页面
+    const bootTo = (target: RouteKey | null) => {
+      if (!target) {
+        setBooted(true);
+        return;
+      }
+      void useRouteStore
+        .getState()
+        .navigate(target, { instant: true })
+        .finally(() => setBooted(true));
+    };
+
     // 配置引导（幂等，最多执行一次）：
     // 主进程的 config:preload 推送 与 config:get 兜底拉取，谁先完成谁引导，
     // 避免重复同步派生 store / 重复导航 / 重复补写版本号。
@@ -189,27 +188,25 @@ function App() {
 
       // 首次启动 / 未完成 OOBE → OOBE
       if (isFirstLaunch || cfg.oobe) {
-        useRouteStore.getState().navigate("oobe");
+        bootTo("oobe");
         return;
       }
 
       // 配置里没有版本记录 → 补写当前版本（新装/旧配置迁移），直接进主页
       if (!cfg.appVersion) {
         useConfigStore.getState().setAppVersion(VERSION);
-        if (cfg.ui.defaultPage === "gallery") useRouteStore.getState().navigate("gallery");
+        bootTo(cfg.ui.defaultPage === "gallery" ? "gallery" : null);
         return;
       }
 
       // 程序版本 ≠ 配置版本 → 进入更新引导（upvp）：
       // 升级后 appVersion 仍是旧版本号（主进程不自动刷新），由 upvp 流程完成时写入新版本
       if (cfg.appVersion !== VERSION) {
-        useRouteStore.getState().navigate("upvp/complete");
+        bootTo("upvp/complete");
         return;
       }
 
-      if (cfg.ui.defaultPage === "gallery") {
-        useRouteStore.getState().navigate("gallery");
-      }
+      bootTo(cfg.ui.defaultPage === "gallery" ? "gallery" : null);
     };
 
     const api = window.electronAPI;
@@ -234,12 +231,18 @@ function App() {
           })
           .catch((e) => {
             console.error("[config] fallback init failed:", e);
+            // 拿不到配置时不能一直留空：按默认配置显示首页（与之前的表现一致）
+            if (!cancelled) setBooted(true);
           });
       }
     }
 
+    // 兜底：配置迟迟没有到达（IPC 异常）时也不要一直留空
+    const bootTimeout = window.setTimeout(() => setBooted(true), BOOT_TIMEOUT);
+
     return () => {
       cancelled = true;
+      window.clearTimeout(bootTimeout);
       unsub?.();
     };
   }, []);
@@ -276,9 +279,27 @@ function App() {
     useRouteStore.getState().navigate("oobe");
   }, [current, configLoaded, oobePending]);
 
+  // 首屏完成后空闲时预取主导航页面，首次切换时无需等待加载
+  useEffect(() => {
+    if (!booted) return;
+    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200));
+    const cancelIdle = window.cancelIdleCallback ?? window.clearTimeout;
+    const handle = idle(() => {
+      for (const key of PREFETCH_PAGES) loadPage(key).catch(() => undefined);
+    });
+    return () => cancelIdle(handle);
+  }, [booted]);
+
   return (
     <RootLayout>
-      <Page key={current} />
+      {booted &&
+        (Page ? (
+          <Page key={current} />
+        ) : (
+          <Suspense key={current} fallback={null}>
+            <PendingPage routeKey={current} />
+          </Suspense>
+        ))}
     </RootLayout>
   );
 }

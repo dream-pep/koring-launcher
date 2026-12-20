@@ -6,7 +6,6 @@
  * 保证渲染端只会看到成功的空列表或明确的错误字符串。
  */
 
-import electron from 'electron';
 import {
   listInstanceSaves,
   deleteInstanceSaves,
@@ -16,16 +15,7 @@ import {
   listInstanceResourcePacks,
 } from '../core/instance-assets';
 import { resolveInstanceDataDir } from '../core/instance';
-
-const { ipcMain } = electron;
-
-function ok<T>(data: T) {
-  return { success: true, data, error: null };
-}
-
-function fail(e: unknown) {
-  return { success: false, data: null, error: e instanceof Error ? e.message : String(e) };
-}
+import { handleResult } from './ipc-result';
 
 /** 从 payload 中取实例路径（缺省当空字符串，核心函数会按空处理） */
 function readInstancePath(payload: { instancePath?: unknown } | null | undefined): string {
@@ -44,65 +34,32 @@ function readNameList(payload: { dirNames?: unknown; fileNames?: unknown } | nul
 
 export function registerInstanceAssetsHandlers(): void {
   // 存档列表
-  ipcMain.handle('instance:saves-list', async (_event, payload: { instancePath?: string }) => {
-    try {
-      return ok(listInstanceSaves(readInstancePath(payload)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:saves-list', async (payload: { instancePath?: string }) =>
+    listInstanceSaves(readInstancePath(payload)));
 
   // 删除存档（按目录名，basename 校验）
-  ipcMain.handle('instance:saves-delete', async (_event, payload: {
+  handleResult('instance:saves-delete', async (payload: {
     instancePath?: string;
     dirNames?: string[];
-  }) => {
-    try {
-      return ok(deleteInstanceSaves(readInstancePath(payload), readNameList(payload, 'dirNames')));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  }) => deleteInstanceSaves(readInstancePath(payload), readNameList(payload, 'dirNames')));
 
   // 备份存档（复制到 <实例>/backups/saves/，返回备份目录路径列表）
-  ipcMain.handle('instance:saves-backup', async (_event, payload: {
+  handleResult('instance:saves-backup', async (payload: {
     instancePath?: string;
     dirNames?: string[];
-  }) => {
-    try {
-      return ok(backupInstanceSaves(readInstancePath(payload), readNameList(payload, 'dirNames')));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  }) => backupInstanceSaves(readInstancePath(payload), readNameList(payload, 'dirNames')));
 
   // 截图列表（含 320px 缩略 dataURL）
-  ipcMain.handle('instance:screenshots-list', async (_event, payload: { instancePath?: string }) => {
-    try {
-      return ok(listInstanceScreenshots(readInstancePath(payload)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:screenshots-list', async (payload: { instancePath?: string }) =>
+    listInstanceScreenshots(readInstancePath(payload)));
 
   // 删除截图（按文件名，basename 校验）
-  ipcMain.handle('instance:screenshots-delete', async (_event, payload: {
+  handleResult('instance:screenshots-delete', async (payload: {
     instancePath?: string;
     fileNames?: string[];
-  }) => {
-    try {
-      return ok(deleteInstanceScreenshots(readInstancePath(payload), readNameList(payload, 'fileNames')));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  }) => deleteInstanceScreenshots(readInstancePath(payload), readNameList(payload, 'fileNames')));
 
   // 资源包 / 光影包列表（只读，启用状态按 .disabled / .old 后缀判断）
-  ipcMain.handle('instance:resourcepacks-list', async (_event, payload: { instancePath?: string }) => {
-    try {
-      return ok(listInstanceResourcePacks(readInstancePath(payload)));
-    } catch (e: unknown) {
-      return fail(e);
-    }
-  });
+  handleResult('instance:resourcepacks-list', async (payload: { instancePath?: string }) =>
+    listInstanceResourcePacks(readInstancePath(payload)));
 }

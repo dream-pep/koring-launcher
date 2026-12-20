@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { finished } from 'node:stream/promises';
+import type { ModSearchIndex, ModVersionResult } from '../shared/modrinth';
+export type {
+  ModSearchIndex, ModVersionDependency, ModVersionFile, ModVersionResult,
+} from '../shared/modrinth';
 
 const { net } = electron;
 
@@ -35,9 +39,6 @@ interface ModSearchResult {
   dateModified?: string;
 }
 
-/** Modrinth 搜索排序方式 */
-export type ModSearchIndex = 'relevance' | 'downloads' | 'follows' | 'newest' | 'updated';
-
 interface ModSearchResponse {
   hits: ModSearchResult[];
   total: number;
@@ -52,33 +53,6 @@ interface ModCategory {
 }
 
 export type ContentProjectType = 'mod' | 'modpack' | 'resourcepack' | 'shader';
-
-export interface ModVersionFile {
-  filename: string;
-  url: string;
-  size: number;
-  primary: boolean;
-  hashes?: {
-    sha1?: string;
-    sha512?: string;
-  };
-}
-
-export interface ModVersionDependency {
-  versionId?: string | null;
-  projectId?: string | null;
-  dependencyType?: string;
-}
-
-export interface ModVersionResult {
-  id: string;
-  name: string;
-  versionNumber: string;
-  gameVersions: string[];
-  loaders: string[];
-  files: ModVersionFile[];
-  dependencies?: ModVersionDependency[];
-}
 
 async function searchModrinth(
   query?: string,

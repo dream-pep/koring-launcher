@@ -1,10 +1,8 @@
-import electron from 'electron';
 import { listNews, getNewsTypes } from '../core/news';
-
-const { ipcMain } = electron;
+import { handleResult } from './ipc-result';
 
 export function registerNewsHandlers() {
-  ipcMain.handle('news:list', async (_event, payload?: {
+  handleResult('news:list', async (payload?: {
     /** 精确匹配分类，"Minecraft: Java Edition" 等 */
     category?: string;
     /** 平台筛选：Java / Bedrock / Dungeons / DungeonsII / Legends */
@@ -16,29 +14,19 @@ export function registerNewsHandlers() {
     /** true = 跳过 10 分钟缓存强制刷新 */
     refresh?: boolean;
   }) => {
-    try {
-      const data = await listNews(
-        {
-          category: payload?.category,
-          newsType: payload?.newsType,
-          search: payload?.search,
-          limit: payload?.limit,
-          offset: payload?.offset,
-        },
-        Boolean(payload?.refresh)
-      );
-      return { success: true, data, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: e instanceof Error ? e.message : String(e) };
-    }
+    return await listNews(
+      {
+        category: payload?.category,
+        newsType: payload?.newsType,
+        search: payload?.search,
+        limit: payload?.limit,
+        offset: payload?.offset,
+      },
+      Boolean(payload?.refresh)
+    );
   });
 
-  ipcMain.handle('news:types', async (_event, payload?: { refresh?: boolean }) => {
-    try {
-      const data = await getNewsTypes(Boolean(payload?.refresh));
-      return { success: true, data, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: e instanceof Error ? e.message : String(e) };
-    }
+  handleResult('news:types', async (payload?: { refresh?: boolean }) => {
+    return await getNewsTypes(Boolean(payload?.refresh));
   });
 }

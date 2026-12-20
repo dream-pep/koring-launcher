@@ -6,6 +6,8 @@ import https from 'node:https';
 import path from 'node:path';
 import { compareVersionTags, getMirrors } from '../updater';
 import { createLogger } from './logger';
+import type { ForcedUpdateStatus } from '../shared/forced-update';
+export type { ForcedUpdateState, ForcedUpdateStatus } from '../shared/forced-update';
 
 const { app } = electron;
 
@@ -13,32 +15,6 @@ const log = createLogger('forced-update');
 
 const OWNER = 'dream-pep';
 const REPO = 'koring-launcher';
-
-/** 强制升级页面的状态机 */
-export type ForcedUpdateState =
-  | 'idle'
-  | 'resolving'
-  | 'downloading'
-  | 'downloaded'
-  | 'installing'
-  | 'error';
-
-export interface ForcedUpdateStatus {
-  state: ForcedUpdateState;
-  /** 下载进度（0-100） */
-  percent: number;
-  transferred: number;
-  total: number;
-  /** 目标版本（不含 v 前缀，如 1.2.7-44） */
-  version?: string;
-  /** 安装包文件名 */
-  fileName?: string;
-  /** 已下载安装包的完整路径（安装时使用） */
-  filePath?: string;
-  /** 是否为开发模式（dev 下点击安装仅重启应用，不执行安装） */
-  dev: boolean;
-  error?: string;
-}
 
 interface ReleaseAsset {
   name: string;

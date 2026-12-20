@@ -8,6 +8,7 @@ export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
+      "@shared": path.resolve(__dirname, "./electron/shared"),
       "@": path.resolve(__dirname, "./src"),
     },
   },
@@ -26,9 +27,7 @@ export default defineConfig(async () => ({
       output: {
         manualChunks: {
           "vendor-react": ["react", "react-dom"],
-          "vendor-motion": ["motion"],
           "vendor-ui": ["lucide-react", "clsx", "tailwind-merge"],
-          "vendor-three": ["three", "@react-three/fiber"],
           "vendor-zustand": ["zustand"],
         },
       },

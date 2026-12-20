@@ -493,6 +493,70 @@ function createModIconDataUrl(buffer: Buffer): string | undefined {
 
 // ==================== 单个 Mod 信息 ====================
 
+/** 从 jar 内解析出的部分（与文件名无关，可跨启用/禁用改名复用） */
+interface ParsedModPart {
+  displayName: string;
+  version: string;
+  modLoader: LocalModLoader;
+  description: string;
+  metaParsed: boolean;
+  iconDataUrl?: string;
+}
+
+/** 解析结果缓存上限（含图标 dataURL，按最久未用淘汰） */
+const PARSED_CACHE_MAX_ENTRIES = 500;
+
+/**
+ * jar 解析结果缓存：key = 目录 + 去掉禁用后缀的文件名 + size + mtimeMs。
+ * 启用/禁用只是改名（mtime、size 不变），因此切换前后命中同一条；
+ * 文件被替换或修改后 size/mtime 变化即自动失效。值为 null 表示「不是可读 zip / 无元数据」。
+ */
+const parsedCache = new Map<string, ParsedModPart>();
+
+function parsedCacheKey(modsDir: string, fileName: string, stat: fs.Stats): string {
+  return `${modsDir}\u0000${splitDisabledSuffix(fileName).base}\u0000${stat.size}\u0000${stat.mtimeMs}`;
+}
+
+function rememberParsed(key: string, value: ParsedModPart): void {
+  parsedCache.delete(key);
+  parsedCache.set(key, value);
+  while (parsedCache.size > PARSED_CACHE_MAX_ENTRIES) {
+    const oldest = parsedCache.keys().next().value;
+    if (oldest === undefined) break;
+    parsedCache.delete(oldest);
+  }
+}
+
+/** 打开 jar 解析元数据与图标；不是 zip 或没有任何元数据时返回 null */
+function parseModArchive(filePath: string, fileName: string): ParsedModPart | null {
+  const archive = openZipArchive(filePath);
+  if (!archive) return null;
+  try {
+    const metadata = parseModMetadata(archive);
+    if (!metadata) return null;
+    const parsed: ParsedModPart = {
+      displayName: metadata.displayName,
+      version: metadata.version,
+      modLoader: metadata.modLoader,
+      description: metadata.description,
+      metaParsed: metadata.parsed,
+    };
+    if (metadata.iconEntryName) {
+      const iconEntry = findZipEntry(archive, metadata.iconEntryName);
+      if (iconEntry) {
+        const iconBuffer = readZipEntry(archive, iconEntry, MAX_ICON_BYTES);
+        if (iconBuffer) parsed.iconDataUrl = createModIconDataUrl(iconBuffer);
+      }
+    }
+    return parsed;
+  } catch (error) {
+    log.debug('解析 jar 元数据失败，回退文件名', fileName, error);
+    return null;
+  } finally {
+    closeZipArchive(archive);
+  }
+}
+
 function buildLocalModInfo(modsDir: string, fileName: string): LocalModInfo {
   const filePath = path.join(modsDir, fileName);
   const stat = fs.statSync(filePath);
@@ -509,28 +573,26 @@ function buildLocalModInfo(modsDir: string, fileName: string): LocalModInfo {
     metaParsed: false,
   };
 
-  const archive = openZipArchive(filePath);
-  if (!archive) return info;
-  try {
-    const metadata = parseModMetadata(archive);
-    if (metadata) {
-      info.displayName = metadata.displayName || info.displayName;
-      info.version = metadata.version;
-      info.modLoader = metadata.modLoader;
-      info.description = metadata.description;
-      info.metaParsed = metadata.parsed;
-      if (metadata.iconEntryName) {
-        const iconEntry = findZipEntry(archive, metadata.iconEntryName);
-        if (iconEntry) {
-          const iconBuffer = readZipEntry(archive, iconEntry, MAX_ICON_BYTES);
-          if (iconBuffer) info.iconDataUrl = createModIconDataUrl(iconBuffer);
-        }
-      }
-    }
-  } catch (error) {
-    log.debug('解析 jar 元数据失败，回退文件名', fileName, error);
-  } finally {
-    closeZipArchive(archive);
+  const key = parsedCacheKey(modsDir, fileName, stat);
+  let parsed: ParsedModPart | null;
+  const cachedParsed = parsedCache.get(key);
+  if (cachedParsed) {
+    parsed = cachedParsed;
+    rememberParsed(key, parsed);
+  } else {
+    parsed = parseModArchive(filePath, fileName);
+    // 解析失败不缓存：jar 可能只是被杀毒软件短暂锁定或正在写入，下次列表应重试
+    if (parsed) rememberParsed(key, parsed);
+  }
+
+  if (parsed) {
+    info.displayName = parsed.displayName || info.displayName;
+    info.version = parsed.version;
+    info.modLoader = parsed.modLoader;
+    info.description = parsed.description;
+    info.metaParsed = parsed.metaParsed;
+    // 与原逻辑一致：jar 内找到图标条目时才带上该字段（值可能为 undefined）
+    if ('iconDataUrl' in parsed) info.iconDataUrl = parsed.iconDataUrl;
   }
   return info;
 }

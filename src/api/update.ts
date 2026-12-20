@@ -1,66 +1,14 @@
 import { ipcInvoke, onIpcEvent } from "./ipc";
-
-/** 更新状态（主进程 electron/updater.ts 的状态机） */
-export type UpdateState =
-  | "idle"
-  | "checking"
-  | "available"
-  | "not-available"
-  | "downloading"
-  | "paused"
-  | "downloaded"
-  | "installing"
-  | "error";
-
-/** 更新通道定义（主进程注册表，可扩展） */
-export interface UpdateChannelDef {
-  key: string;
-  label: string;
-  desc: string;
-  allowPrerelease: boolean;
-}
-
-/** 主进程广播的更新状态 payload（update:status） */
-export interface UpdateStatusPayload {
-  state: UpdateState;
-  /** 是否为手动触发（手动触发时前端不弹提示） */
-  manual: boolean;
-  /** 最新版本号 */
-  version?: string;
-  /** 当前安装版本 */
-  currentVersion?: string;
-  percent?: number;
-  transferred?: number;
-  total?: number;
-  bytesPerSecond?: number;
-  /** 当前使用的更新源（github / 加速源域名） */
-  source?: string;
-  /** 当前更新通道（woker / runner） */
-  channel?: string;
-  /** 安装包是否已通过本地核验（sha512 / 大小；核验通过前不允许安装） */
-  verified?: boolean;
-  error?: string;
-}
+import type { ReleaseNotesResult, UpdateChannelDef, UpdateStatusPayload } from "@shared/update";
+export type {
+  ReleaseNotesResult, UpdateChannelDef, UpdateState, UpdateStatusPayload,
+} from "@shared/update";
 
 /** 兼容旧调用方的下载进度结构 */
 export interface DownloadProgress {
   downloaded: number;
   contentLength: number;
   percent: number;
-}
-
-/** 主进程 update:getReleaseNotes 返回的发布说明数据 */
-export interface ReleaseNotesResult {
-  /** release tag，如 v1.2.0-2608271921 */
-  tag: string;
-  /** 版本号（去 v 前缀） */
-  version: string;
-  /** 发布说明原始 Markdown */
-  notes: string;
-  /** 读取来源：github / 加速源域名 */
-  source: string;
-  /** 是否为最新版本的说明（当前版本无发布说明时回退） */
-  isLatest: boolean;
 }
 
 /**

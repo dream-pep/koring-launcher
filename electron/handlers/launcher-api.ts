@@ -81,9 +81,9 @@ export function registerLauncherApiHandlers() {
   );
 
   /** 本机设备标识（调试/展示用；uuid 与服务端规范化前的原值） */
-  ipcMain.handle('launcher-api:device-uuid', () => {
+  ipcMain.handle('launcher-api:device-uuid', async () => {
     try {
-      return { success: true, data: getSmbiosUuid(), error: null };
+      return { success: true, data: await getSmbiosUuid(), error: null };
     } catch (e: unknown) {
       return fail(e);
     }
@@ -92,7 +92,7 @@ export function registerLauncherApiHandlers() {
   /** 原始设备状态查询（调试用，不做上报） */
   ipcMain.handle('launcher-api:device-status', async () => {
     try {
-      const { uuid } = getSmbiosUuid();
+      const { uuid } = await getSmbiosUuid();
       return { success: true, data: await deviceStatus(uuid), error: null };
     } catch (e: unknown) {
       return fail(e);
@@ -102,7 +102,7 @@ export function registerLauncherApiHandlers() {
   /** 强制上报一次设备信息（调试用） */
   ipcMain.handle('launcher-api:device-report', async () => {
     try {
-      const { uuid } = getSmbiosUuid();
+      const { uuid } = await getSmbiosUuid();
       return { success: true, data: await deviceReport(uuid), error: null };
     } catch (e: unknown) {
       return fail(e);
@@ -112,7 +112,7 @@ export function registerLauncherApiHandlers() {
   /** 设备维度通知（调试用） */
   ipcMain.handle('launcher-api:device-notifications', async () => {
     try {
-      const { uuid } = getSmbiosUuid();
+      const { uuid } = await getSmbiosUuid();
       return { success: true, data: await deviceNotifications(uuid), error: null };
     } catch (e: unknown) {
       return fail(e);

@@ -4,7 +4,9 @@
  * 职责：
  * - 定位二进制（自定义 → 打包内置 → dev 仓库 build/terracotta → userData 运行时下载）
  * - 运行时下载安装（GitHub Release 资产 tar.gz → zlib.gunzipSync + 手写 tar 解包）
- * - `terracotta --hmcl <portFile>` 启动、端口文件发现、500ms `/state` 轮询、状态广播
+ * - `terracotta --hmcl <portFile>` 启动、端口文件发现、自适应 `/state` 轮询、状态广播
+ *   （房间内 / 状态过渡中 500ms，空闲 5s；进程不在运行时不轮询）
+ * - 按需启动：启动器启动时只做轻量准备（不拉起进程），首次使用联机时才安装 / 启动
  * - 开房 / 加入 / 重置 / 退出等控制
  *
  * ⚠️ 关键事实（Windows）：`--hmcl` 进程只是引导进程，写完端口文件后就会退出；
@@ -51,8 +53,16 @@ const log = createLogger('core/terracotta');
 
 /** 跟随的上游版本（可用环境变量 TERRACOTTA_VERSION 覆盖，方便灰度/测试） */
 const DEFAULT_TERRACOTTA_VERSION = 'v0.4.2';
-/** 上游状态轮询间隔 */
+/** 上游状态轮询间隔（房间内 / 状态过渡中 / 刚操作过） */
 const POLL_INTERVAL_MS = 500;
+/** 空闲（waiting 等）时的轮询间隔：只用于存活检测与感知上游自发变化 */
+const IDLE_POLL_INTERVAL_MS = 5_000;
+/** 开房 / 加入 / 重置 / 状态变化后保持快速轮询的时长（等上游状态机落定） */
+const POLL_BOOST_MS = 5_000;
+/** 未安装时，启动器启动后多久在后台预下载联机组件（只下载不启动进程） */
+const PREFETCH_DELAY_MS = 30_000;
+/** 非房间内：仅延迟变化时最长多久广播一次（UI 只在房间内用延迟画折线） */
+const IDLE_LATENCY_BROADCAST_MS = 30_000;
 /** 连续轮询失败多少次视为服务已退出 */
 const MAX_POLL_FAILURES = 5;
 /** 启动超时（端口文件最长等待） */
@@ -88,6 +98,19 @@ const PLATFORM_ASSET_SUFFIX: Record<string, string> = {
 
 /** 端口文件里最多允许的端口号 */
 const MAX_PORT = 65535;
+
+/** 需要 500ms 快速轮询的上游状态：开房 / 加入流程中与房间内（成员进出、延迟折线要及时） */
+const ACTIVE_POLL_STATES: ReadonlySet<TcStateName> = new Set<TcStateName>([
+  'host-scanning',
+  'host-starting',
+  'host-ok',
+  'guest-connecting',
+  'guest-starting',
+  'guest-ok',
+]);
+
+/** UI 展示延迟折线的状态（联机页房间内的「连接质量」卡），这些状态下延迟每次变化都广播 */
+const LATENCY_LIVE_STATES: ReadonlySet<TcStateName> = new Set<TcStateName>(['host-ok', 'guest-ok']);
 
 // ==================== 小工具 ====================
 
@@ -489,6 +512,10 @@ export class TerracottaService {
 
   private child: TerracottaChildProcess | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 当前已排定的下一次轮询时间点（用于空闲 → 快速时提前） */
+  private pollDueAt = 0;
+  /** 在此时间点之前保持快速轮询（操作 / 状态变化后由 boostPolling 设置） */
+  private pollBoostUntil = 0;
   private pollFailures = 0;
   /** 生命周期代号：stop() 自增，用于让进行中的 start 流程及时收手 */
   private lifecycle = 0;
@@ -502,8 +529,22 @@ export class TerracottaService {
   private installPromise: Promise<void> | null = null;
   private lastInstallEmitAt = 0;
 
-  private lastStatusJson = '';
+  /** 上次广播的状态（不含 latencyMs）序列化结果，用于去重 */
+  private lastStatusKey = '';
   private lastStatusAt = 0;
+  /** 上次广播出去的延迟值与时间（延迟单独限频，不参与去重比较） */
+  private lastSentLatency = 0;
+  private lastLatencySentAt = 0;
+
+  /** 二进制定位结果缓存（configured 为计算时的自定义路径；路径变化 / 安装 / 清除时失效） */
+  private binaryCache: { configured: string; path: string; source: TcBinaryInfo['source'] } | null = null;
+  /** 已告警过的不可用自定义路径（同一路径只 warn 一次） */
+  private warnedBinaryPath = '';
+
+  /** 是否允许「首次按需使用时自动准备并启动」（ensureReady 置位，用掉一次即清除） */
+  private autoStartArmed = false;
+  /** 未安装时的后台预下载定时器 */
+  private prefetchTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** 由 IPC handler 在注册时注入广播函数 */
   setBroadcaster(broadcaster: TcBroadcaster | null): void {
@@ -571,17 +612,41 @@ export class TerracottaService {
    * 4. userData/terracotta（运行时下载）
    */
   private resolveBinary(): { path: string; source: TcBinaryInfo['source'] } {
+    // 轮询每次广播都会取二进制信息：命中缓存时不碰文件系统
     const configured = (getConfig().network.terracotta?.binaryPath ?? '').trim();
+    const cached = this.binaryCache;
+    if (cached && cached.configured === configured) {
+      return { path: cached.path, source: cached.source };
+    }
+    const resolved = this.scanBinary(configured);
+    this.binaryCache = { configured, ...resolved };
+    return resolved;
+  }
+
+  /** 让二进制定位缓存失效（安装完成 / 清除自定义路径 / 启动前 / 渲染端主动查询时调用） */
+  private invalidateBinaryCache(): void {
+    this.binaryCache = null;
+  }
+
+  /** 实际扫描文件系统定位二进制（见 resolveBinary 的优先级说明） */
+  private scanBinary(configured: string): { path: string; source: TcBinaryInfo['source'] } {
     if (configured) {
       const stat = safeStat(configured);
       if (stat?.isFile() && isUsableBinary(configured)) {
+        this.warnedBinaryPath = '';
         return { path: configured, source: 'custom' };
       }
       if (stat?.isDirectory()) {
         const found = findExecutableIn(configured);
-        if (found) return { path: found, source: 'custom' };
+        if (found) {
+          this.warnedBinaryPath = '';
+          return { path: found, source: 'custom' };
+        }
       }
-      log.warn(`[terracotta] 自定义二进制不可用，回退自动定位：${configured}`);
+      if (this.warnedBinaryPath !== configured) {
+        this.warnedBinaryPath = configured;
+        log.warn(`[terracotta] 自定义二进制不可用，回退自动定位：${configured}`);
+      }
     }
 
     const candidates: { dir: string; source: TcBinaryInfo['source'] }[] = [];
@@ -690,6 +755,7 @@ export class TerracottaService {
       if (fs.existsSync(targetDir)) fs.rmSync(targetDir, { recursive: true, force: true });
       fs.mkdirSync(path.dirname(targetDir), { recursive: true });
       fs.renameSync(tmpDir, targetDir);
+      this.invalidateBinaryCache();
       log.info(`[terracotta] 安装完成：${targetDir}（${versionTag}）`);
 
       this.setInstall(
@@ -710,6 +776,8 @@ export class TerracottaService {
       this.setInstall({ active: false, stage: 'error', percent: 0, message }, true);
       this.emitStatus(true);
     } finally {
+      // 旧目录可能已被删除（替换中途失败）：无论成败都重新定位一次
+      this.invalidateBinaryCache();
       // 失败/中断留下的临时目录清掉；成功时 tmpDir 已被 rename，不再存在
       try {
         if (fs.existsSync(tmpDir)) fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -722,10 +790,51 @@ export class TerracottaService {
   // ---------- 启动 / 停止 ----------
 
   /**
-   * 启动器默认启动时调用：先确保联机组件存在（缺失则自动下载安装），再拉起本地服务。
-   * 任何一步失败都会抛出，由调用方记录日志（不影响启动器本身启动）。
+   * 启动器启动 / 开启 KoringDevice 服务时调用（轻量，不下载、不拉起进程）：
+   * - 允许「首次按需使用」时自动准备并启动服务（见 autoStartOnDemand，体验与旧版自启一致）；
+   * - 未安装时延迟 30s 在后台预下载联机组件，首次打开联机页时不必再等下载。
    */
-  async ensureReady(): Promise<TerracottaStatus> {
+  async ensureReady(): Promise<void> {
+    this.autoStartArmed = true;
+    if (this.prefetchTimer || this.installPromise) return;
+    this.prefetchTimer = setTimeout(() => {
+      this.prefetchTimer = null;
+      if (this.installPromise || this.getBinaryInfo().installed) return;
+      log.info('[terracotta] 未检测到联机组件，后台预下载（不启动服务）');
+      this.install(false);
+    }, PREFETCH_DELAY_MS);
+    this.prefetchTimer.unref?.();
+  }
+
+  /**
+   * 渲染端首次需要联机服务时（查询状态）调用：若 ensureReady 已允许自启且服务未运行，
+   * 就在后台「缺失则安装 → 启动」一次。同步部分会立即把 phase / install 置为进行中，
+   * 所以紧接着返回给渲染端的状态已经是「正在准备 / 正在启动」。
+   */
+  autoStartOnDemand(): void {
+    if (!this.autoStartArmed) return;
+    // 服务已在运行 / 启动中：不需要再自启，收回这次机会
+    if (this.phase === 'running' || this.phase === 'starting') {
+      this.autoStartArmed = false;
+      return;
+    }
+    // 崩溃状态交给页面上的重启按钮处理；保留这次机会（用户手动停止时 stop() 会收回）
+    if (this.phase !== 'stopped') return;
+    this.autoStartArmed = false;
+    this.invalidateBinaryCache();
+    void this.ensureRunning().catch((e) => {
+      log.warn(`[terracotta] 按需启动联机服务失败：${e instanceof Error ? e.message : String(e)}`);
+    });
+  }
+
+  /** 渲染端主动查询状态：重新定位一次二进制（感知外部增删文件），再返回最新状态 */
+  getFreshStatus(): TerracottaStatus {
+    this.invalidateBinaryCache();
+    return this.getStatus();
+  }
+
+  /** 确保联机组件存在（缺失则自动下载安装），再拉起本地服务；任何一步失败都会抛出 */
+  private async ensureRunning(): Promise<TerracottaStatus> {
     if (!this.getBinaryInfo().installed) {
       log.info('[terracotta] 未检测到联机组件，开始自动安装');
       this.install(false);
@@ -752,6 +861,8 @@ export class TerracottaService {
   }
 
   private async doStart(): Promise<TerracottaStatus> {
+    // 拉起进程前重新定位一次，避免用到已被删除的缓存路径
+    this.invalidateBinaryCache();
     const binary = this.resolveBinary();
     if (!binary.path) throw new Error('陶瓦联机尚未安装');
 
@@ -825,6 +936,7 @@ export class TerracottaService {
     this.phase = 'running';
     this.pollFailures = 0;
     log.info(`[terracotta] 服务已就绪，端口 ${port}`);
+    this.pollBoostUntil = Date.now() + POLL_BOOST_MS;
     this.startPolling();
     this.emitStatus(true);
     return this.getStatus();
@@ -878,6 +990,12 @@ export class TerracottaService {
 
   private async doStop(): Promise<TerracottaStatus> {
     this.stopPolling();
+    // 停止（含关闭 KoringDevice 服务 / 退出）后不再自动拉起，也不再预下载
+    this.autoStartArmed = false;
+    if (this.prefetchTimer) {
+      clearTimeout(this.prefetchTimer);
+      this.prefetchTimer = null;
+    }
     const lifecycle = this.lifecycle;
 
     let port = this.phase === 'running' ? this.port : 0;
@@ -940,6 +1058,7 @@ export class TerracottaService {
         publicNodes,
         ...(room ? { room } : {}),
       });
+      this.boostPolling();
       await this.refreshState();
       return this.getStatus();
     });
@@ -976,6 +1095,7 @@ export class TerracottaService {
         }
         throw error;
       }
+      this.boostPolling();
       await this.refreshState();
       return this.getStatus();
     });
@@ -994,6 +1114,7 @@ export class TerracottaService {
     this.clearGuestPlan();
     this.resetTunnel();
     const client = createTcHttpClient(this.port);
+    this.boostPolling();
     try {
       await client.resetState();
       // 给状态机一点时间落回 waiting，再刷新一次
@@ -1046,6 +1167,7 @@ export class TerracottaService {
     if (getConfig().network.terracotta?.binaryPath) {
       updateConfig({ network: { terracotta: { binaryPath: '' } } });
     }
+    this.invalidateBinaryCache();
     this.emitStatus(true);
     return this.getStatus();
   }
@@ -1060,17 +1182,45 @@ export class TerracottaService {
 
   // ---------- 轮询 ----------
 
-  private startPolling(): void {
+  /**
+   * 自适应轮询间隔：
+   * - 房间内 / 开房加入流程中 / 加入重试与数据面验证中 / 刚操作或状态刚变化：500ms；
+   * - 刚失败过一次：500ms 复查（保持「连续 5 次失败判定退出」的时效）；
+   * - 其余空闲状态：5s。
+   */
+  private nextPollDelay(): number {
+    if (this.pollFailures > 0) return POLL_INTERVAL_MS;
+    if (ACTIVE_POLL_STATES.has(this.state)) return POLL_INTERVAL_MS;
+    if (this.guestPlan || this.guestRetryTimer || this.tunnelState === 'checking') return POLL_INTERVAL_MS;
+    if (Date.now() < this.pollBoostUntil) return POLL_INTERVAL_MS;
+    return IDLE_POLL_INTERVAL_MS;
+  }
+
+  private startPolling(delay = this.nextPollDelay()): void {
     this.stopPolling();
+    this.pollDueAt = Date.now() + delay;
     this.pollTimer = setTimeout(() => {
+      this.pollTimer = null;
       void this.pollOnce();
-    }, POLL_INTERVAL_MS);
+    }, delay);
   }
 
   private stopPolling(): void {
     if (this.pollTimer) {
       clearTimeout(this.pollTimer);
       this.pollTimer = null;
+    }
+  }
+
+  /**
+   * 切到快速轮询一段时间（开房 / 加入 / 重置 / 状态变化后调用）。
+   * 若当前排着的是空闲的慢轮询，立刻改排为 500ms；轮询请求进行中时只记录时间，
+   * 由那次轮询结束后按新间隔续排。
+   */
+  private boostPolling(): void {
+    this.pollBoostUntil = Date.now() + POLL_BOOST_MS;
+    if (this.pollTimer && this.pollDueAt - Date.now() > POLL_INTERVAL_MS) {
+      this.startPolling(POLL_INTERVAL_MS);
     }
   }
 
@@ -1107,6 +1257,8 @@ export class TerracottaService {
   /** 应用一次 /state 快照（index 更旧的响应丢弃，避免乱序覆盖） */
   private applyState(snapshot: ParsedTcState): void {
     if (snapshot.index < this.index) return;
+    // 状态机推进（含上游自发变化）：短时间内保持快速轮询，跟上后续过渡
+    if (snapshot.state !== this.state || snapshot.index !== this.index) this.boostPolling();
     this.state = snapshot.state;
     this.index = snapshot.index;
     this.room = snapshot.room;
@@ -1455,6 +1607,7 @@ export class TerracottaService {
     }
     plan.index = next;
     this.resetTunnel();
+    this.boostPolling();
     let client = createTcHttpClient(this.port);
     log.info(
       `[terracotta] guest relay nodes（重试）`,
@@ -1513,18 +1666,42 @@ export class TerracottaService {
 
   // ---------- 广播 ----------
 
+  /**
+   * 广播状态。去重比较不含 latencyMs（几乎每次轮询都在变）：
+   * 其余字段没变时，只有延迟「值得发」才广播（见 shouldSendLatency）。
+   */
   private emitStatus(force = false): void {
     if (!this.broadcaster) return;
     const status = this.getStatus();
-    const json = JSON.stringify(status);
-    if (!force && json === this.lastStatusJson) return;
-    this.lastStatusJson = json;
-    this.lastStatusAt = Date.now();
+    const latency = status.snapshot.latencyMs;
+    const key = JSON.stringify({ ...status, snapshot: { ...status.snapshot, latencyMs: 0 } });
+    const now = Date.now();
+    if (!force && key === this.lastStatusKey && !this.shouldSendLatency(latency, now)) return;
+    this.lastStatusKey = key;
+    this.lastStatusAt = now;
+    if (latency !== this.lastSentLatency) {
+      this.lastSentLatency = latency;
+      this.lastLatencySentAt = now;
+    }
     try {
       this.broadcaster('terracotta:status', status);
     } catch (e) {
       log.warn(`[terracotta] 状态广播失败：${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  /**
+   * 仅延迟变化时是否需要广播：
+   * - 房间内（联机页正在画延迟折线）：每次变化都发，折线与以前一样按 500ms 采样；
+   * - 其余状态（UI 不展示延迟）：变化超过 20% 且至少 10ms，或距上次发送已满 30s 才发。
+   */
+  private shouldSendLatency(latency: number, now: number): boolean {
+    if (latency === this.lastSentLatency) return false;
+    if (LATENCY_LIVE_STATES.has(this.state)) return true;
+    if (now - this.lastLatencySentAt >= IDLE_LATENCY_BROADCAST_MS) return true;
+    const previous = this.lastSentLatency;
+    const delta = Math.abs(latency - previous);
+    return delta >= 10 && delta > previous * 0.2;
   }
 
   /** 安装期间状态事件按较长间隔节流，进度本身走 install-progress 通道 */

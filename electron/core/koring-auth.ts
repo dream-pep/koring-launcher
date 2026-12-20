@@ -7,6 +7,8 @@ import { createLogger } from './logger';
 import { getEnv, getEnvBase } from './env';
 import { verifySignedApiResponse } from './api-signing';
 import { readSecureJson, writeSecureJson } from './secure-store';
+import type { DeviceAuthResponse, KoringAuthValidation, KoringUser } from '../shared/koring-auth';
+export type { DeviceAuthResponse, KoringAuthValidation, KoringUser } from '../shared/koring-auth';
 
 const { app } = electron;
 
@@ -35,14 +37,6 @@ function oidcBase(): string {
   return `${base}/api/v1/oidc`;
 }
 
-export interface DeviceAuthResponse {
-  device_code: string;
-  user_code: string;
-  verification_uri: string;
-  verification_uri_complete: string;
-  expires_in: number;
-}
-
 export interface TokenResponse {
   access_token: string;
   id_token: string;
@@ -52,12 +46,29 @@ export interface TokenResponse {
   scope: string;
 }
 
-export interface KoringUser {
-  sub: string;
-  name: string;
-  username: string;
-  email: string;
-  picture: string;
+/** 日志脱敏：令牌、设备码/用户码等敏感字段一律不写日志 */
+const SECRET_LOG_KEYS = new Set([
+  'access_token', 'id_token', 'refresh_token', 'device_code', 'user_code', 'code',
+  'code_verifier', 'client_secret', 'password', 'verification_uri_complete',
+]);
+
+function redactForLog(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactForLog);
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = SECRET_LOG_KEYS.has(key) ? '<已隐藏>' : redactForLog(v);
+  }
+  return out;
+}
+
+/** 响应体日志：JSON 脱敏后输出；非 JSON 只记长度（可能是网关错误页等） */
+function responseForLog(raw: string): string {
+  try {
+    return JSON.stringify(redactForLog(JSON.parse(raw)));
+  } catch {
+    return `<非 JSON，${raw.length} 字节>`;
+  }
 }
 
 function postForm(url: string, data: Record<string, string>): Promise<any> {
@@ -67,7 +78,7 @@ function postForm(url: string, data: Record<string, string>): Promise<any> {
     const urlObj = new URL(url);
     const requestId = randomUUID();
     log.info(`[koring-auth] POST ${url}`);
-    log.info(`[koring-auth] body: ${body}`);
+    log.info(`[koring-auth] body: ${JSON.stringify(redactForLog(data))}`);
     const req = https.request(
       {
         hostname: urlObj.hostname,
@@ -104,7 +115,7 @@ function postForm(url: string, data: Record<string, string>): Promise<any> {
           }
 
           const raw = rawBytes.toString('utf8');
-          log.info(`[koring-auth] response (${res.statusCode}): ${raw}`);
+          log.info(`[koring-auth] response (${res.statusCode}): ${responseForLog(raw)}`);
           try {
             const parsed = JSON.parse(raw);
             // 兼容两种响应形状：新 Account 服务的 OIDC 端点在成功时用统一信封
@@ -275,14 +286,6 @@ export function deleteKoringAuth(): void {
   } catch (e) {
     log.warn(`[koring-auth] 删除本地登录态失败：${e instanceof Error ? e.message : String(e)}`);
   }
-}
-
-/** 登录有效性校验结果 */
-export interface KoringAuthValidation {
-  /** ok=登录仍有效（顺带刷新了令牌）；expired=需要重新登录；error=网络等临时问题，不能判定为过期 */
-  status: 'ok' | 'expired' | 'error';
-  message?: string;
-  user?: KoringUser;
 }
 
 /**

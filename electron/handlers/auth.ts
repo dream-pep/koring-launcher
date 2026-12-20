@@ -23,36 +23,24 @@ import {
   type AuthAccount,
 } from '../auth';
 import { offlineLogin, littleskinLogin } from '../core/auth';
+import { handleResult } from './ipc-result';
 
 export function registerAuthHandlers() {
   // ---------- 旧版单账号接口（Koring 启动器账号 / 兼容保留）----------
 
-  ipcMain.handle('auth:get', () => {
-    try {
-      const auth = readAuth();
-      return { success: true, data: auth, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('auth:get', () => {
+    return readAuth();
+  }, String);
 
-  ipcMain.handle('auth:save', (_event, auth) => {
-    try {
-      writeAuth(auth);
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('auth:save', (auth) => {
+    writeAuth(auth);
+    return null;
+  }, String);
 
-  ipcMain.handle('auth:delete', () => {
-    try {
-      deleteAuth();
-      return { success: true, data: null, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('auth:delete', () => {
+    deleteAuth();
+    return null;
+  }, String);
 
   // 离线账号登录（仅生成档案，不落盘；兼容旧调用）
   ipcMain.handle('auth:offline-login', async (_event, payload: { username: string }) => {
@@ -74,13 +62,7 @@ export function registerAuthHandlers() {
   // ---------- 多账号注册表接口 ----------
 
   // 读取账号列表（含旧文件迁移）
-  ipcMain.handle('auth:accounts-list', () => {
-    try {
-      return { success: true, data: readAuthStore(), error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('auth:accounts-list', () => readAuthStore(), String);
 
   // 添加离线账号
   ipcMain.handle('auth:account-add-offline', async (_event, payload: { username: string }) => {
