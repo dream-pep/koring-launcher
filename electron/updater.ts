@@ -118,7 +118,7 @@ export function compareVersionTags(a: string, b: string): number {
  * 更新服务：electron-updater（GitHub provider）+ 加速源兜底。
  * 状态：idle → checking → available → downloading ⇄ paused → downloaded → installing → quitAndInstall
  * 下载控制：CancellationToken 实现暂停（中断）/继续/取消。
- * 进度持久化：每次状态/进度变化写入 Koring.yml 的 update 段（下载与安装进度落盘）。
+ * 进度持久化：状态变化写入 Koring.yml 的 update 段；下载进度只更新内存配置，随状态变化一起落盘。
  */
 class UpdateService {
   private state: UpdateState = 'idle';
@@ -144,6 +144,8 @@ class UpdateService {
   private channelKey: UpdateChannelKey = 'woker';
   /** 更新来源偏好：account（默认，Account 优先、失败回落 GitHub）/ github */
   private sourcePreference: 'account' | 'github' = 'account';
+  /** 上次写盘的关键状态（state/version/source/channel/error），用于跳过仅进度变化的写盘 */
+  private lastPersistedKey = '';
 
   init(listener: (payload: UpdateStatusPayload) => void): void {
     this.listener = listener;
@@ -302,8 +304,17 @@ class UpdateService {
     }
   }
 
-  /** 将当前状态与下载进度写入配置（下载/安装进度落盘） */
+  /**
+   * 将当前状态与下载进度写入配置。
+   * 进度（percent/transferred/total）每秒变化，只更新内存配置；
+   * 状态/版本/来源/通道/错误变化时才写盘（进度随之一起落盘）。
+   */
   private persist(payload: UpdateStatusPayload): void {
+    const meaningful = [
+      payload.state, payload.version ?? '', payload.source ?? 'github', this.channelKey, payload.error ?? '',
+    ].join('\u0000');
+    const save = meaningful !== this.lastPersistedKey;
+    this.lastPersistedKey = meaningful;
     try {
       updateConfig({
         update: {
@@ -316,7 +327,7 @@ class UpdateService {
           channel: this.channelKey,
           error: payload.error ?? '',
         },
-      });
+      }, { save });
     } catch (e) {
       log.warn('[updater] 更新进度写入配置失败:', e);
     }

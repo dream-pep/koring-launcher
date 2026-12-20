@@ -415,10 +415,14 @@ export function flushConfig(): void {
   }
 }
 
-/** 深度合并补丁到内存配置并返回合并结果（300ms debounce 写盘） */
-export function updateConfig(patch: Record<string, unknown>): AppConfig {
+/**
+ * 深度合并补丁到内存配置并返回合并结果（300ms debounce 写盘）。
+ * options.save=false：只更新内存（如下载进度这类高频瞬时值），随下一次正常写盘一起落盘。
+ */
+export function updateConfig(patch: Record<string, unknown>, options?: { save?: boolean }): AppConfig {
   const base = getConfig();
   current = mergeDeep(base, patch) as AppConfig;
+  if (options?.save === false) return current;
   log.debug('config:update 补丁顶层键', Object.keys(patch ?? {}));
   scheduleSave();
   return current;
