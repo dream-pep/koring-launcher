@@ -91,12 +91,31 @@ function EmptyHint({ children }: { children: ReactNode }) {
   );
 }
 
-function ClockWidget() {
+/**
+ * 按整分钟刷新的当前时间：时钟、日历只显示到分钟，没必要每秒重渲染。
+ * 每次都重新计算到下一个整分钟的延时（不用 setInterval），休眠唤醒或定时器漂移后也会自动对齐。
+ */
+function useMinuteNow(): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(timer);
+    let timer = 0;
+    const schedule = () => {
+      const current = new Date();
+      // 多等 50ms，确保触发时已经跨过整分钟边界
+      const delay = 60_000 - (current.getSeconds() * 1000 + current.getMilliseconds()) + 50;
+      timer = window.setTimeout(() => {
+        setNow(new Date());
+        schedule();
+      }, delay);
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
   }, []);
+  return now;
+}
+
+function ClockWidget() {
+  const now = useMinuteNow();
 
   return (
     <WidgetFrame className="border-0 bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 p-4 text-white shadow-lg shadow-indigo-950/20">
@@ -117,11 +136,7 @@ function ClockWidget() {
 }
 
 function CalendarWidget() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const now = useMinuteNow();
 
   return (
     <WidgetFrame className="border-0 bg-card shadow-md shadow-black/[0.08] dark:shadow-black/25">
