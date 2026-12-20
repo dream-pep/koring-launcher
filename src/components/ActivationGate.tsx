@@ -26,7 +26,7 @@ const MIN_RETRY_INTERVAL_MS = 1500;
  * 2) 门禁（判定见 electron/core/launcher-api.ts 的 startupCheck）：
  *    - **设备黑名单：任何构建形态、任何流程阶段都阻断**（每次进程启动都会查），
  *      显示「设备异常」+ 原因 + 有效期 + 重试；
- *    - 版本禁激活 / 强制升级：OOBE 未完成时交给 OOBE/UPVP 的校验步骤，
+ *    - 版本禁激活 / 强制升级：OOBE 未完成时不在这里重复阻断，
  *      OOBE 完成后（即进入日常使用）由这里兜住每次启动；
  *    - 请求失败（断网 / 超时 / 服务 5xx / 未配置）：不阻断，只提示 —— 避免服务不可用时
  *      启动器完全不可用。
@@ -105,8 +105,8 @@ export function ActivationGate() {
         return;
       }
 
-      // 2) 版本类阻断（禁激活 / 强制升级）：OOBE 未完成时交给 OOBE/UPVP 里的校验步骤处理，
-      //    避免与那两页重复弹层；OOBE 已完成则由这里兜住每次启动。
+      // 2) 版本类阻断（禁激活 / 强制升级）：OOBE 的正常流程已不再包含激活校验页，
+      //    因此这里只跳过 OOBE 期间的全局遮罩；OOBE 完成后由这里兜住每次启动。
       if (oobePending) {
         setPhase("ok");
         return;

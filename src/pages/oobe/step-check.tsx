@@ -45,7 +45,8 @@ function StatusIndicator({ side }: { side: SideState }) {
 }
 
 /**
- * OOBE 激活校验步骤：**版本号与设备信息同时校验**（Promise.allSettled，同一服务并发）。
+ * OOBE 激活校验页（保留为独立页面，正常 OOBE 流程不再进入，仅手动导航或调试时使用）：
+ * **版本号与设备信息同时校验**（Promise.allSettled，同一服务并发）。
  * - 两端都通过 → 直接进入下一步（直接使用 → 快速上手；详细配置 → 外观模式），不显示「正常」提示；
  * - 设备黑名单 → 独立阻断页 device-blocked；
  * - 版本禁激活 → 展示原因 + 版本情况，可重试；

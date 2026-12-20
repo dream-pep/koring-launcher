@@ -197,10 +197,9 @@ function getRouteDepth(key: RouteKey): number {
 const FLOW_STEPS: Partial<Record<RouteKey, number>> = {
   // 实际流程：language → setup-mode → agreement（协议全部折叠，可跳子页查看）
   //           → koring-device（是否开启 KoringDevice 服务）
-  //           → check（版本 + 设备上报；服务开启时才查 status/黑名单）
   //           → 直接使用：quickstart；详细配置：theme → login → quickstart
   //           → quickstart-list → quickstart-game → quickstart-craekote → quickstart-end → finish
-  // 不在流程内（页面保留、仅可手动导航）：device / version / about-version / beta-test / activation / welcome
+  // 不在流程内（页面保留、仅可手动导航）：check / device / version / about-version / beta-test / activation / welcome
   oobe: 0,
   "oobe/language": 1,
   "oobe/setup-mode": 2,
@@ -225,6 +224,8 @@ const FLOW_STEPS: Partial<Record<RouteKey, number>> = {
   "oobe/beta-test": 21,
   "oobe/activation": 22,
   "oobe/welcome": 23,
+  // UPVP 正常流程：complete → device → version → about-version → check
+  // →（测试版）beta-test → finish；activation 页面保留，但不进入正常流程。
   upvp: 0,
   "upvp/complete": 1,
   "upvp/device": 2,

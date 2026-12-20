@@ -32,8 +32,8 @@ export function UpvpCheck() {
   }, [appVersion]);
 
   const isTestBuild = BUILD_MODE === "dev" || BUILD_MODE === "beta";
-  // 与 OOBE 一致：测试版先同意 Beta 测试协议再校验版本；正式版直接进入版本激活校验
-  const nextRoute = isTestBuild ? "upvp/beta-test" : "upvp/activation";
+  // 测试版保留 Beta 协议步骤；激活校验页已从正常更新流程移除
+  const nextRoute = isTestBuild ? "upvp/beta-test" : "upvp/finish";
 
   return (
     <UpvpLayout>

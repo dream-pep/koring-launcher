@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useRouteStore } from "@/stores/routeStore";
 import { useConfigStore } from "@/stores/configStore";
+import { useOobeSetupStore } from "@/stores/oobeSetupStore";
 import { OobeLayout } from "./layout";
 import { NextButton } from "./next-button";
 import { SettingCard, SettingRow } from "@/components/setting";
@@ -23,6 +24,7 @@ export function OobeKoringDevice() {
   const navigate = useRouteStore((s) => s.navigate);
   const configured = useConfigStore((s) => s.config.koringDevice?.enabled !== false);
   const setKoringDevice = useConfigStore((s) => s.setKoringDevice);
+  const setupMode = useOobeSetupStore((s) => s.mode);
 
   const [enabled, setEnabled] = useState(configured);
   const [saving, setSaving] = useState(false);
@@ -32,7 +34,8 @@ export function OobeKoringDevice() {
     setSaving(true);
     try {
       await setKoringDevice({ enabled });
-      navigate("oobe/check");
+      // 激活校验页保留为独立页面，但不再出现在正常 OOBE 流程中。
+      navigate(setupMode === "detailed" ? "oobe/theme" : "oobe/quickstart");
     } catch (e) {
       setSaving(false);
       toast.error("保存 KoringDevice 服务设置失败", {
