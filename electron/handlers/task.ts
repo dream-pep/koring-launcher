@@ -33,7 +33,7 @@ const PROGRESS_THROTTLE_MS = 100;
 /**
  * 单个任务的进度合并器。
  * - 进度事件只保留最新一条，距上次发送不足 100ms 时延后发送；
- * - 阶段（stage）变化的进度立即发送，不会被合并掉；
+ * - 阶段（stage）变化时先送出上一阶段的最后一条，再立即发送新阶段，不会被合并掉；
  * - 其他事件（开始 / 日志 / 暂停 / 恢复 / 取消 / 完成 / 失败）发送前先冲刷待发进度，
  *   保证渲染端看到的事件顺序与原来一致，且最后一条进度一定送达。
  */
@@ -58,10 +58,17 @@ function createProgressEmitter(win: WinRef, taskId: string) {
 
   return {
     progress(payload: Record<string, unknown>) {
-      const stageChanged = payload.stage !== lastStage;
+      const previousStage = pending ? pending.stage : lastStage;
+      if (payload.stage !== previousStage) {
+        // 阶段切换：先送出上一阶段的最后一条，再立即送出新阶段的第一条
+        flush();
+        pending = payload;
+        flush();
+        return;
+      }
       pending = payload;
       const wait = PROGRESS_THROTTLE_MS - (Date.now() - lastSentAt);
-      if (stageChanged || wait <= 0) {
+      if (wait <= 0) {
         flush();
       } else if (!timer) {
         timer = setTimeout(flush, wait);
