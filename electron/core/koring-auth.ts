@@ -7,6 +7,7 @@ import { createLogger } from './logger';
 import { getEnv, getEnvBase } from './env';
 import { verifySignedApiResponse } from './api-signing';
 import { readSecureJson, writeSecureJson } from './secure-store';
+import { redactForLog } from '../shared/redact';
 import type { DeviceAuthResponse, KoringAuthValidation, KoringUser } from '../shared/koring-auth';
 export type { DeviceAuthResponse, KoringAuthValidation, KoringUser } from '../shared/koring-auth';
 
@@ -44,22 +45,6 @@ export interface TokenResponse {
   token_type: string;
   expires_in: number;
   scope: string;
-}
-
-/** 日志脱敏：令牌、设备码/用户码等敏感字段一律不写日志 */
-const SECRET_LOG_KEYS = new Set([
-  'access_token', 'id_token', 'refresh_token', 'device_code', 'user_code', 'code',
-  'code_verifier', 'client_secret', 'password', 'verification_uri_complete',
-]);
-
-function redactForLog(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redactForLog);
-  if (!value || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
-    out[key] = SECRET_LOG_KEYS.has(key) ? '<已隐藏>' : redactForLog(v);
-  }
-  return out;
 }
 
 /** 响应体日志：JSON 脱敏后输出；非 JSON 只记长度（可能是网关错误页等） */
