@@ -29,7 +29,6 @@ export default defineConfig(async () => ({
           "vendor-react": ["react", "react-dom"],
           "vendor-motion": ["motion"],
           "vendor-ui": ["lucide-react", "clsx", "tailwind-merge"],
-          "vendor-three": ["three", "@react-three/fiber"],
           "vendor-zustand": ["zustand"],
         },
       },
