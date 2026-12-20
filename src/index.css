@@ -1,5 +1,41 @@
 @import "tailwindcss";
-@import "@heroui/styles";
+/*
+ * HeroUI 样式按需引入（原为整包 @import "@heroui/styles"，其中约 390 kB 是未用到的组件样式）。
+ * 结构与 @heroui/styles/dist/index.css 一致：base → 组件 → 默认主题 → utilities → variants；
+ * 组件只保留项目实际用到的 HeroUI 组件（及其内部依赖/交叉选择器涉及的组件），顺序沿用官方 components/index.css。
+ * 新用到其它 HeroUI 组件时，需要在这里补上对应的 components/<name>.css。
+ */
+@import "@heroui/styles/base" layer(base);
+@import "@heroui/styles/base/scrollbar.css" layer(base);
+@import "@heroui/styles/components/description.css" layer(components);
+@import "@heroui/styles/components/field-error.css" layer(components);
+@import "@heroui/styles/components/label.css" layer(components);
+@import "@heroui/styles/components/accordion.css" layer(components);
+@import "@heroui/styles/components/disclosure.css" layer(components);
+@import "@heroui/styles/components/link.css" layer(components);
+@import "@heroui/styles/components/button.css" layer(components);
+@import "@heroui/styles/components/button-group.css" layer(components);
+@import "@heroui/styles/components/toolbar.css" layer(components);
+@import "@heroui/styles/components/list-box-item.css" layer(components);
+@import "@heroui/styles/components/list-box-section.css" layer(components);
+@import "@heroui/styles/components/list-box.css" layer(components);
+@import "@heroui/styles/components/slider.css" layer(components);
+@import "@heroui/styles/components/empty-state.css" layer(components);
+@import "@heroui/styles/components/skeleton.css" layer(components);
+@import "@heroui/styles/components/input.css" layer(components);
+@import "@heroui/styles/components/number-field.css" layer(components);
+@import "@heroui/styles/components/radio-group.css" layer(components);
+@import "@heroui/styles/components/radio.css" layer(components);
+@import "@heroui/styles/components/textfield.css" layer(components);
+@import "@heroui/styles/components/textarea.css" layer(components);
+@import "@heroui/styles/components/card.css" layer(components);
+@import "@heroui/styles/components/surface.css" layer(components);
+@import "@heroui/styles/components/combo-box.css" layer(components);
+@import "@heroui/styles/components/select.css" layer(components);
+@import "@heroui/styles/components/typography.css" layer(components);
+@import "@heroui/styles/themes/default" layer(theme);
+@import "@heroui/styles/utilities";
+@import "@heroui/styles/variants";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "sonner/dist/styles.css";
@@ -8,6 +44,17 @@
 @import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
+
+/*
+ * HeroUI 整包样式里 toast.css 附带的一条全局规则（作用于所有 View Transition 快照）。
+ * 按需引入后不再包含 toast.css，这里单独保留，保证路由转场的合成行为不变。
+ */
+@layer components {
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    will-change: translate, opacity;
+  }
+}
 
 /*
  * 阿里妈妈方圆体：原为 4 MB 的可变字体（wght 200–700、BEVL 1–100），但这里 font-weight 固定 650
