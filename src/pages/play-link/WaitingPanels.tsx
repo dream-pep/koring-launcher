@@ -360,7 +360,6 @@ export function WaitingPanels() {
             <ShareInvite
               players={players}
               roomCode={shareRoomCode}
-              locale="zh"
               maxExpandedHeight={520}
               closeRoomLabel={hosting ? "关闭房间" : "退出房间"}
               onCloseRoom={handleCloseRoom}

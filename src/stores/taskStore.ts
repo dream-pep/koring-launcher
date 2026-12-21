@@ -120,6 +120,15 @@ function updateTask(taskId: string, patch: Partial<Task>) {
   });
 }
 
+/** 任务进入终态：取消该任务的事件订阅，并在本轮状态更新之后写一次历史 */
+function finishTask(taskId: string) {
+  eventListeners.get(taskId)?.();
+  eventListeners.delete(taskId);
+  setTimeout(() => {
+    saveHistory(useTaskStore.getState().tasks);
+  }, 0);
+}
+
 function listenToSidecarEvents(taskId: string) {
   const unlisten = onIpcEvent<{ taskId: string; event: string; [key: string]: unknown }>(
     "task:progress",
@@ -176,12 +185,7 @@ function listenToSidecarEvents(taskId: string) {
             xmclState: "cancelled",
             finishedAt: Date.now(),
           });
-          eventListeners.get(taskId)?.();
-          eventListeners.delete(taskId);
-          setTimeout(() => {
-            const state = useTaskStore.getState();
-            saveHistory(state.tasks);
-          }, 0);
+          finishTask(taskId);
           break;
 
         case "task:completed":
@@ -190,12 +194,7 @@ function listenToSidecarEvents(taskId: string) {
             xmclState: "succeed",
             finishedAt: Date.now(),
           });
-          eventListeners.get(taskId)?.();
-          eventListeners.delete(taskId);
-          setTimeout(() => {
-            const state = useTaskStore.getState();
-            saveHistory(state.tasks);
-          }, 0);
+          finishTask(taskId);
           break;
 
         case "task:failed": {
@@ -207,12 +206,7 @@ function listenToSidecarEvents(taskId: string) {
             finishedAt: Date.now(),
             logs: cur ? appendLog(cur.logs, errLog) : [errLog],
           });
-          eventListeners.get(taskId)?.();
-          eventListeners.delete(taskId);
-          setTimeout(() => {
-            const state = useTaskStore.getState();
-            saveHistory(state.tasks);
-          }, 0);
+          finishTask(taskId);
           break;
         }
       }

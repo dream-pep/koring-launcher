@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
-import { useRouteStore } from "@/stores/routeStore";
+import { useRouteStore, type RouteKey } from "@/stores/routeStore";
 import { OobeLayout } from "./layout";
 import { NextButton } from "./next-button";
 import { Loader2 } from "lucide-react";
 
-export function OobeBetaTest() {
+/** Beta 测试协议步骤（OOBE 与 UPVP 共用，仅下一步不同） */
+export function BetaTestStep({ next }: { next: RouteKey }) {
   const navigate = useRouteStore((s) => s.navigate);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState("");
@@ -71,7 +72,11 @@ export function OobeBetaTest() {
         </label>
       </div>
 
-      <NextButton onClick={() => navigate("oobe/quickstart")} disabled={!checked} />
+      <NextButton onClick={() => navigate(next)} disabled={!checked} />
     </OobeLayout>
   );
+}
+
+export function OobeBetaTest() {
+  return <BetaTestStep next="oobe/quickstart" />;
 }

@@ -70,6 +70,16 @@ const exitTransition = { duration: 0.16, ease: EASE_IN };
 // 分区/空态整体进出场
 const blockTransition = { duration: 0.22, ease: EASE_OUT };
 
+/** 面板里的分区（进行中 / 已暂停 / 通知 …）共用的进出场与布局动画 */
+const SECTION_MOTION = {
+  layout: "position" as const,
+  initial: { opacity: 0, y: 12 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: -8, transition: exitTransition },
+  transition: blockTransition,
+  className: "flex flex-col gap-2.5",
+};
+
 // 通知中心下拉刷新
 const PULL_REFRESH_THRESHOLD = 56;
 const PULL_REFRESH_MAX = 96;
@@ -842,15 +852,7 @@ export function TaskPanel() {
               <AnimatePresence initial={false}>
                 {/* 1. 进行中的任务（最高优先级） */}
                 {activeTasks.length > 0 && (
-                  <m.section
-                    key="active"
-                    layout="position"
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8, transition: exitTransition }}
-                    transition={blockTransition}
-                    className="flex flex-col gap-2.5"
-                  >
+                  <m.section key="active" {...SECTION_MOTION}>
                     <SectionHeader title="进行中" count={activeTasks.length} />
                     <AnimatePresence initial={false}>
                       {activeTasks.map((t, i) => (
@@ -862,15 +864,7 @@ export function TaskPanel() {
 
                 {/* 已暂停 */}
                 {pausedTasks.length > 0 && (
-                  <m.section
-                    key="paused"
-                    layout="position"
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8, transition: exitTransition }}
-                    transition={blockTransition}
-                    className="flex flex-col gap-2.5"
-                  >
+                  <m.section key="paused" {...SECTION_MOTION}>
                     <SectionHeader title="已暂停" tone="amber" count={pausedTasks.length} />
                     <AnimatePresence initial={false}>
                       {pausedTasks.map((t, i) => (
@@ -882,15 +876,7 @@ export function TaskPanel() {
 
                 {/* 2. 系统通知（服务端下发的全局公告） */}
                 {systemNotices.length > 0 && (
-                  <m.section
-                    key="notices"
-                    layout="position"
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8, transition: exitTransition }}
-                    transition={blockTransition}
-                    className="flex flex-col gap-2.5"
-                  >
+                  <m.section key="notices" {...SECTION_MOTION}>
                     <SectionHeader title="通知" count={systemNotices.length} />
                     <AnimatePresence initial={false}>
                       {systemNotices.map((n, i) => (
@@ -904,15 +890,7 @@ export function TaskPanel() {
 
                 {/* 3. 历史任务（最低优先级，默认折叠） */}
                 {completedTasks.length > 0 && (
-                  <m.section
-                    key="history"
-                    layout="position"
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8, transition: exitTransition }}
-                    transition={blockTransition}
-                    className="flex flex-col gap-2.5"
-                  >
+                  <m.section key="history" {...SECTION_MOTION}>
                     <button
                       type="button"
                       onClick={() => setHistoryOpen((v) => !v)}

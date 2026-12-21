@@ -1,6 +1,6 @@
 import { useRouteStore } from "@/stores/routeStore";
 import { UpvpLayout } from "./layout";
-import { NextButton } from "./next-button";
+import { NextButton } from "../oobe/next-button";
 import { CheckCircle2 } from "lucide-react";
 
 /** 第一步：更新已完成 */

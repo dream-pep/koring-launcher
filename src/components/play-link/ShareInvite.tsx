@@ -35,18 +35,12 @@ export interface ShareInviteProps {
   onKick?: (id: string) => void;
   /** 不传则不渲染「关闭房间」按钮 */
   onCloseRoom?: () => void;
-  /** 「关闭房间」按钮的标题（访客视角传「退出房间」），默认 zh「关闭房间」/ en「Close room」 */
+  /** 「关闭房间」按钮的标题（访客视角传「退出房间」），默认「关闭房间」 */
   closeRoomLabel?: string;
-  /** 默认 "zh" */
-  locale?: "zh" | "en";
-  /** 默认 false：收起态 */
-  defaultExpanded?: boolean;
   /** 展开态最高高度，默认 520 */
   maxExpandedHeight?: number;
-  className?: string;
 }
 
-type Locale = "zh" | "en";
 type CopyState = "idle" | "copied" | "error";
 
 /** 几何常量（单位 px），与设计稿一致 */
@@ -104,53 +98,28 @@ interface ShareInviteLabels {
   members: (count: number) => string;
 }
 
-const LABELS: Record<Locale, ShareInviteLabels> = {
-  zh: {
-    title: "分享「联机房间」",
-    share: "分享",
-    heading: "拥有访问权限的成员",
-    host: "房主",
-    self: "我",
-    guest: "访客",
-    kick: "踢出",
-    copyLink: "复制链接",
-    copyLinkTitle: "复制网页邀请链接（好友点开即可用启动器加入）",
-    linkCopied: "链接已复制",
-    linkCopiedAnnounce: "邀请链接已复制",
-    copyRoom: "复制房间码",
-    copied: "已复制",
-    retry: "重试",
-    noRoomCode: "房间码未生成",
-    close: "收起分享面板",
-    closeRoom: "关闭房间",
-    copiedAnnounce: "房间码已复制",
-    failedAnnounce: "复制失败，请重试",
-    empty: "还没有成员加入",
-    members: (count) => `${count} 位成员`,
-  },
-  en: {
-    title: "Share invite",
-    share: "Share",
-    heading: "People with access",
-    host: "Host",
-    self: "You",
-    guest: "Guest",
-    kick: "Kick",
-    copyLink: "Copy link",
-    copyLinkTitle: "Copy web invite link",
-    linkCopied: "Link copied",
-    linkCopiedAnnounce: "Invite link copied",
-    copyRoom: "Copy room code",
-    copied: "Copied",
-    retry: "Retry",
-    noRoomCode: "No room code yet",
-    close: "Collapse share panel",
-    closeRoom: "Close room",
-    copiedAnnounce: "Room code copied",
-    failedAnnounce: "Copy failed, try again",
-    empty: "Nobody has joined yet",
-    members: (count) => `${count} member${count === 1 ? "" : "s"}`,
-  },
+const LABELS: ShareInviteLabels = {
+  title: "分享「联机房间」",
+  share: "分享",
+  heading: "拥有访问权限的成员",
+  host: "房主",
+  self: "我",
+  guest: "访客",
+  kick: "踢出",
+  copyLink: "复制链接",
+  copyLinkTitle: "复制网页邀请链接（好友点开即可用启动器加入）",
+  linkCopied: "链接已复制",
+  linkCopiedAnnounce: "邀请链接已复制",
+  copyRoom: "复制房间码",
+  copied: "已复制",
+  retry: "重试",
+  noRoomCode: "房间码未生成",
+  close: "收起分享面板",
+  closeRoom: "关闭房间",
+  copiedAnnounce: "房间码已复制",
+  failedAnnounce: "复制失败，请重试",
+  empty: "还没有成员加入",
+  members: (count) => `${count} 位成员`,
 };
 
 interface Palette {
@@ -322,12 +291,9 @@ function ShareInviteBase({
   onKick,
   onCloseRoom,
   closeRoomLabel,
-  locale = "zh",
-  defaultExpanded = false,
   maxExpandedHeight = 520,
-  className,
 }: ShareInviteProps) {
-  const labels = LABELS[locale];
+  const labels = LABELS;
   const closeRoomText = closeRoomLabel ?? labels.closeRoom;
   const isDark = useIsDark();
   const palette = isDark ? DARK : LIGHT;
@@ -337,7 +303,7 @@ function ShareInviteBase({
   const headingRef = useRef<HTMLDivElement | null>(null);
   const rowsRef = useRef<HTMLDivElement | null>(null);
 
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [expanded, setExpanded] = useState(false);
   const [copyState, setCopyState] = useState<CopyState>("idle");
   const [linkState, setLinkState] = useState<CopyState>("idle");
   const copyTimer = useRef<number | null>(null);
@@ -385,7 +351,7 @@ function ShareInviteBase({
     observer.observe(heading);
     observer.observe(rows);
     return () => observer.disconnect();
-  }, [players.length, locale, expanded, maxContentHeight]);
+  }, [players.length, expanded, maxContentHeight]);
 
   useEffect(() => {
     return () => {
@@ -478,7 +444,6 @@ function ShareInviteBase({
   return (
     <div
       ref={rootRef}
-      className={className}
       style={{
         position: "relative",
         overflow: "hidden",

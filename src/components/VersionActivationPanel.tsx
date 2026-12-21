@@ -20,6 +20,22 @@ function channelLabel(channel: VersionPolicyResult["channel"]): string {
   }
 }
 
+/** 版本情况：当前版本、渠道、登记状态与最新版本（版本激活面板与 OOBE 版本检查共用） */
+export function VersionFacts({ policy, className }: { policy: VersionPolicyResult | null; className?: string }) {
+  return (
+    <div className={`text-xs text-muted-foreground space-y-1 font-mono${className ? ` ${className}` : ""}`}>
+      <p>当前版本：{VERSION}</p>
+      <p>
+        版本渠道：{channelLabel(policy?.channel ?? null)}
+        {policy?.is_legacy ? "（旧格式）" : ""}
+      </p>
+      <p>版本登记：{policy?.known ? "已登记" : "未登记"}</p>
+      {policy?.latest_stable && <p>最新正式版：{policy.latest_stable}</p>}
+      {policy?.latest_beta && <p>最新测试版：{policy.latest_beta}</p>}
+    </div>
+  );
+}
+
 interface VersionActivationPanelProps {
   /** 校验通过时回调（父页面直接进入下一步；通过时不展示任何「正常」提示） */
   onPassed: () => void;
@@ -110,18 +126,7 @@ export function VersionActivationPanel({ onPassed }: VersionActivationPanelProps
   );
 
   /** 版本情况（禁激活 / 升级页共用） */
-  const versionFacts = (
-    <div className="text-xs text-muted-foreground space-y-1 font-mono">
-      <p>当前版本：{VERSION}</p>
-      <p>
-        版本渠道：{channelLabel(policy?.channel ?? null)}
-        {policy?.is_legacy ? "（旧格式）" : ""}
-      </p>
-      <p>版本登记：{policy?.known ? "已登记" : "未登记"}</p>
-      {policy?.latest_stable && <p>最新正式版：{policy.latest_stable}</p>}
-      {policy?.latest_beta && <p>最新测试版：{policy.latest_beta}</p>}
-    </div>
-  );
+  const versionFacts = <VersionFacts policy={policy} />;
 
   // 校验中（含通过后等待路由切换的一帧）：只显示进度，不显示结果
   if (state === "checking") {

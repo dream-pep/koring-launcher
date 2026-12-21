@@ -1,4 +1,4 @@
-import { useRouteStore } from "@/stores/routeStore";
+import { useRouteStore, type RouteKey } from "@/stores/routeStore";
 import { BUILD_MODE } from "@/lib/mode";
 import { VERSION } from "@/lib/version";
 import { OobeLayout } from "./layout";
@@ -6,12 +6,8 @@ import { NextButton } from "./next-button";
 import { AboutVersion } from "@/components/about-version";
 
 /** 版本卡片之后：关于此版本（展示当前版本更新内容，引用 AboutVersion 组件） */
-export function OobeAboutVersion() {
+export function AboutVersionStep({ next }: { next: RouteKey }) {
   const navigate = useRouteStore((s) => s.navigate);
-
-  const isTestBuild = BUILD_MODE === "dev" || BUILD_MODE === "beta";
-  // 测试版需先同意 Beta 测试协议；正式版直接进入版本激活校验（两者都必须经过）
-  const nextRoute = isTestBuild ? "oobe/beta-test" : "oobe/activation";
 
   return (
     <OobeLayout>
@@ -25,7 +21,13 @@ export function OobeAboutVersion() {
         </div>
       </div>
 
-      <NextButton onClick={() => navigate(nextRoute)} />
+      <NextButton onClick={() => navigate(next)} />
     </OobeLayout>
   );
+}
+
+export function OobeAboutVersion() {
+  const isTestBuild = BUILD_MODE === "dev" || BUILD_MODE === "beta";
+  // 测试版需先同意 Beta 测试协议；正式版直接进入版本激活校验（两者都必须经过）
+  return <AboutVersionStep next={isTestBuild ? "oobe/beta-test" : "oobe/activation"} />;
 }
