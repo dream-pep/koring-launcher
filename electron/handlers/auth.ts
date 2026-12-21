@@ -42,23 +42,6 @@ export function registerAuthHandlers() {
     return null;
   }, String);
 
-  // 离线账号登录（仅生成档案，不落盘；兼容旧调用）
-  ipcMain.handle('auth:offline-login', async (_event, payload: { username: string }) => {
-    try {
-      const username = (payload?.username || '').trim();
-      if (!username) {
-        return { success: false, data: null, error: '用户名不能为空' };
-      }
-      if (username.length > 16) {
-        return { success: false, data: null, error: '用户名长度不能超过 16 个字符' };
-      }
-      const data = await offlineLogin(username);
-      return { success: true, data, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
-
   // ---------- 多账号注册表接口 ----------
 
   // 读取账号列表（含旧文件迁移）

@@ -12,6 +12,12 @@ import { ipcInvoke } from './ipc';
 import type { AuthData, AuthStore } from '@shared/auth';
 export type { AccountType, AuthAccount, AuthData, AuthStore } from '@shared/auth';
 
+// ==================== 旧版单账号（Koring 启动器账号 / 兼容保留）====================
+
+export async function getAuth(): Promise<AuthData> {
+  return ipcInvoke<AuthData>('auth:get');
+}
+
 export async function saveAuth(auth: AuthData): Promise<void> {
   await ipcInvoke('auth:save', auth);
 }

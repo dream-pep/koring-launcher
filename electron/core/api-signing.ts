@@ -104,10 +104,6 @@ function readPublicKeys(): Map<string, crypto.KeyObject> {
   return keys;
 }
 
-export function hasSigningPublicKeys(): boolean {
-  return readPublicKeys().size > 0;
-}
-
 export function verifySignedApiResponse(input: {
   method: string;
   /** 最终响应 URL（含 pathname + query；来自 res.url） */

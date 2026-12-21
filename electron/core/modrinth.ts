@@ -1,8 +1,4 @@
 import electron from 'electron';
-import { randomUUID } from 'node:crypto';
-import * as fs from 'fs';
-import * as path from 'path';
-import { finished } from 'node:stream/promises';
 import type { ModSearchIndex, ModVersionResult } from '../shared/modrinth';
 export type {
   ModSearchIndex, ModVersionDependency, ModVersionFile, ModVersionResult,
@@ -11,7 +7,6 @@ export type {
 const { net } = electron;
 
 const MODRINTH_API = 'https://api.modrinth.com/v2';
-const CURSEFORGE_API = 'https://api.curseforge.com/v1';
 
 interface ModSearchResult {
   id: string;
@@ -203,63 +198,6 @@ export async function getGameVersions(): Promise<string[]> {
     });
 }
 
-export async function getModDetail(
-  projectId: string,
-  source: 'modrinth' | 'curseforge' = 'modrinth'
-): Promise<ModSearchResult> {
-  if (source === 'modrinth') {
-    const response = await net.fetch(`${MODRINTH_API}/project/${projectId}`);
-    if (!response.ok) throw new Error(`Modrinth detail failed: ${response.status}`);
-
-    const data = await response.json() as {
-      id: string;
-      slug: string;
-      title: string;
-      description: string;
-      project_type?: string;
-      downloads: number;
-      followers?: number;
-      icon_url?: string;
-      categories?: string[];
-      versions?: string[];
-      license?: { id?: string; name?: string };
-      gallery?: Array<{ url: string; featured?: boolean }>;
-      color?: number | null;
-      client_side?: string;
-      server_side?: string;
-      published?: string;
-      updated?: string;
-    };
-
-    const galleries = data.gallery ?? [];
-
-    return {
-      id: data.id,
-      slug: data.slug,
-      name: data.title,
-      description: data.description,
-      downloads: data.downloads,
-      iconUrl: data.icon_url,
-      categories: data.categories,
-      versions: data.versions,
-      source: 'modrinth',
-      projectType: data.project_type,
-      follows: data.followers,
-      latestVersion: data.versions?.[0],
-      license: data.license?.name ?? data.license?.id,
-      gallery: galleries.map((item) => item.url),
-      featuredGallery: galleries.find((item) => item.featured)?.url,
-      color: data.color,
-      clientSide: data.client_side,
-      serverSide: data.server_side,
-      dateCreated: data.published,
-      dateModified: data.updated,
-    };
-  }
-
-  throw new Error(`CurseForge detail not implemented`);
-}
-
 export async function getModVersions(
   projectId: string,
   gameVersion?: string,
@@ -321,92 +259,3 @@ export async function getModVersions(
   throw new Error(`CurseForge versions not implemented`);
 }
 
-export async function installMod(
-  projectId: string,
-  versionId: string | undefined,
-  gamePath: string,
-  source: 'modrinth' | 'curseforge' = 'modrinth',
-  options: {
-    signal?: AbortSignal;
-    onProgress?: (current: number, total: number) => void;
-  } = {}
-): Promise<{ projectId: string; versionId: string; filename: string; path: string }> {
-  const versions = await getModVersions(projectId, undefined, undefined, source);
-  const targetVersion = versionId
-    ? versions.find((v) => v.id === versionId)
-    : versions[0];
-
-  if (!targetVersion) throw new Error('No version found');
-
-  const primaryFile = targetVersion.files.find((f) => f.primary) || targetVersion.files[0];
-  if (!primaryFile) throw new Error('No file found');
-
-  const filename = path.basename(primaryFile.filename);
-  if (!filename || filename !== primaryFile.filename || filename === '.' || filename === '..') {
-    throw new Error('Mod file has an invalid filename');
-  }
-
-  const modsDir = path.join(gamePath, 'mods');
-  fs.mkdirSync(modsDir, { recursive: true });
-
-  const filePath = path.join(modsDir, filename);
-  const tempPath = path.join(modsDir, `.${filename}.${process.pid}.${randomUUID()}.part`);
-  const response = await net.fetch(primaryFile.url, { signal: options.signal });
-  if (!response.ok) throw new Error(`Download failed: ${response.status}`);
-
-  const total = Number(response.headers.get('content-length')) || primaryFile.size;
-  const output = fs.createWriteStream(tempPath, { flags: 'wx' });
-  const outputError = new Promise<never>((_resolve, reject) => {
-    output.once('error', reject);
-  });
-  void outputError.catch(() => {});
-  const writeChunk = (chunk: Buffer) =>
-    Promise.race([
-      new Promise<void>((resolve, reject) => {
-        output.write(chunk, (error) => (error ? reject(error) : resolve()));
-      }),
-      outputError,
-    ]);
-
-  let downloaded = 0;
-  try {
-    if (response.body) {
-      const reader = response.body.getReader();
-      try {
-        while (true) {
-          if (options.signal?.aborted) throw new Error('Mod download cancelled');
-          const { done, value } = await reader.read();
-          if (done) break;
-          const chunk = Buffer.from(value);
-          await writeChunk(chunk);
-          downloaded += chunk.length;
-          options.onProgress?.(downloaded, total);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-    } else {
-      const buffer = Buffer.from(await response.arrayBuffer());
-      await writeChunk(buffer);
-      downloaded = buffer.length;
-      options.onProgress?.(downloaded, total);
-    }
-
-    if (options.signal?.aborted) throw new Error('Mod download cancelled');
-    const outputFinished = finished(output);
-    output.end();
-    await Promise.race([outputFinished, outputError]);
-    fs.renameSync(tempPath, filePath);
-  } catch (error) {
-    output.destroy();
-    fs.rmSync(tempPath, { force: true });
-    throw error;
-  }
-
-  return {
-    projectId,
-    versionId: targetVersion.id,
-    filename,
-    path: filePath,
-  };
-}

@@ -344,12 +344,3 @@ export async function installContent(
   };
 }
 
-export async function installMod(
-  projectId: string,
-  versionId: string | undefined,
-  gamePath: string,
-  source: 'modrinth' | 'curseforge' = 'modrinth',
-  options: ContentInstallOptions = {}
-): Promise<ContentInstallResult> {
-  return installContent(projectId, versionId, gamePath, 'mod', source, options);
-}

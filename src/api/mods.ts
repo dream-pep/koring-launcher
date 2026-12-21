@@ -84,15 +84,6 @@ export async function getGameVersions(): Promise<string[]> {
   );
 }
 
-export async function getModDetail(
-  projectId: string,
-  source: 'modrinth' | 'curseforge'
-): Promise<ModSearchResult> {
-  return cached(cacheKey('mods:detail', projectId, source), CACHE_TTL.long, () =>
-    ipcInvoke<ModSearchResult>('mods:detail', { projectId, source }),
-  );
-}
-
 export async function getModVersions(
   projectId: string,
   gameVersion?: string,

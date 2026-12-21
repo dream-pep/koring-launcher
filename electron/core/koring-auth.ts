@@ -4,7 +4,7 @@ import * as path from 'path';
 import { randomUUID } from 'node:crypto';
 import electron from 'electron';
 import { createLogger } from './logger';
-import { getEnv, getEnvBase } from './env';
+import { getEnvBase } from './env';
 import { verifySignedApiResponse } from './api-signing';
 import { readSecureJson, writeSecureJson } from './secure-store';
 import { redactForLog } from '../shared/redact';

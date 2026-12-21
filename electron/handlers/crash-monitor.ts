@@ -4,11 +4,8 @@ import fs from 'fs';
 import { writeCrashLog, readCrashLog, clearCrashLog, type CrashEntry } from '../core/crash-logger';
 import { configPath } from '../config';
 import { authPath } from '../auth';
-import { createLogger } from '../core/logger';
 
 const { app, ipcMain, BrowserWindow } = electron;
-
-const log = createLogger('crash-monitor');
 
 const isDev = !app.isPackaged;
 

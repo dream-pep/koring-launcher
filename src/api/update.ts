@@ -4,13 +4,6 @@ export type {
   ReleaseNotesResult, UpdateChannelDef, UpdateState, UpdateStatusPayload,
 } from "@shared/update";
 
-/** 兼容旧调用方的下载进度结构 */
-export interface DownloadProgress {
-  downloaded: number;
-  contentLength: number;
-  percent: number;
-}
-
 /**
  * 检查更新（manual=true 表示用户手动点击，前端不弹提示）
  * targetVersion：Account 版本策略要求的升级目标版本（有候选时优先选它）

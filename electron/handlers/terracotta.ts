@@ -17,7 +17,6 @@ import {
   type TcHostPayload,
   type TcStartPayload,
 } from '../core/terracotta';
-import { probeTerracottaNodes } from '../core/terracotta-nodes';
 import { isValidRoomCode } from '../core/terracotta-protocol';
 import {
   KORING_DEVICE_REQUIRED_MESSAGE,
@@ -114,11 +113,6 @@ export function registerTerracottaHandlers(win: WinRef) {
   // 重置回 waiting（非 waiting 下可能让进程消失，服务内部按「已停止」处理）
   ipcMain.handle('terracotta:reset', () => guard(() => terracottaService.reset()));
 
-  // 读取上游 application.log
-  ipcMain.handle('terracotta:fetch-log', () =>
-    guard(async () => ({ content: await terracottaService.fetchLog() })),
-  );
-
   // 打开数据目录
   ipcMain.handle('terracotta:open-dir', () =>
     guard(async () => {
@@ -148,18 +142,5 @@ export function registerTerracottaHandlers(win: WinRef) {
   // 清除自定义二进制路径，恢复自动定位
   ipcMain.handle('terracotta:clear-binary', () =>
     guard(() => terracottaService.clearCustomBinary()),
-  );
-
-  // 公共节点连通性检测：不启动任何进程，只做 DNS / TCP / HTTP 探测
-  ipcMain.handle('terracotta:check-nodes', (_event, payload: unknown) =>
-    guard(async () => {
-      // 兼容三种入参：string[]、{ nodes: string[] }、undefined（用配置里的节点）
-      const raw = payload as { nodes?: unknown } | string[] | undefined;
-      const requested = Array.isArray(raw) ? raw : Array.isArray(raw?.nodes) ? raw.nodes : null;
-      const source = (requested ?? terracottaService.getPublicNodes())
-        .map((item) => String(item ?? '').trim())
-        .filter(Boolean);
-      return { nodes: await probeTerracottaNodes(source) };
-    }),
   );
 }

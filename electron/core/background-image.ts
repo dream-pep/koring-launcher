@@ -121,26 +121,6 @@ function uniqueSuffix(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** 删除 userData 目录里旧的壁纸缓存文件（保留 keep 中列出的完整路径） */
-export function clearStaleBackgroundFiles(userDataDir: string, keep: string[]): void {
-  try {
-    const entries = fs.readdirSync(userDataDir);
-    const keepSet = new Set(keep.map((p) => path.basename(p)));
-    for (const name of entries) {
-      if (!name.startsWith('background-custom')) continue;
-      if (keepSet.has(name)) continue;
-      const full = path.join(userDataDir, name);
-      try {
-        fs.unlinkSync(full);
-      } catch {
-        // 忽略删除失败（其它文件占用等）
-      }
-    }
-  } catch {
-    // userData 目录不存在等
-  }
-}
-
 /**
  * 对已复制到 userData 的原始壁纸做「按需」降采样，结果直接落盘。
  * - 长边 ≤ maxEdge：不需要优化 → 直接返回原始缓存文件路径（零损耗，视觉 100% 一致）；
@@ -204,7 +184,6 @@ export function optimizeBackgroundFile(rawFilePath: string, maxEdge = 4096): Opt
     const outSize = output.getSize();
     const hasTransparency = TRANSPARENT_MIMES.has(mime);
     const outExt = hasTransparency ? '.png' : '.jpg';
-    const outMime = hasTransparency ? 'image/png' : 'image/jpeg';
 
     let buffer: Buffer;
     if (hasTransparency) {

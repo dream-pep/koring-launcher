@@ -735,17 +735,6 @@ export interface RoomReportData {
   closed_at: string | null;
 }
 
-/**
- * 分享用的网页邀请链接：好友点开 → 网页引导唤起 `koring://room-join?code=…`。
- * 房间码里的 `/` 按文档保持原样（其余字符仍然编码）。
- */
-export function roomInviteLink(code: string): string {
-  const value = code.trim();
-  if (!value) return '';
-  const full = value.startsWith('U/') ? value : `U/${value}`;
-  return `${ROOM_INVITE_BASE}?code=${encodeURIComponent(full).replace(/%2F/g, '/')}`;
-}
-
 /** 取本机已登录的 Koring Account access_token（未登录返回空串） */
 function koringAccessToken(): string {
   try {

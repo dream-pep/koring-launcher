@@ -40,7 +40,6 @@ import {
   type TcMeta,
   type TcPhase,
   type TcProfile,
-  type TcSnapshot,
   type TcStateName,
   type TerracottaStatus,
 } from './terracotta-protocol';
@@ -145,21 +144,6 @@ function fullRoomCode(room: string): string {
 
 function emptyInstallState(): TcInstallState {
   return { active: false, stage: 'idle', percent: 0, transferred: 0, total: 0, message: '' };
-}
-
-function emptySnapshot(): TcSnapshot {
-  return {
-    phase: 'stopped',
-    state: 'waiting',
-    index: 0,
-    room: '',
-    url: '',
-    difficulty: '',
-    profiles: [],
-    error: '',
-    exceptionType: -1,
-    latencyMs: 0,
-  };
 }
 
 function safeStat(target: string): fs.Stats | null {
@@ -510,7 +494,6 @@ export class TerracottaService {
   /** 已经验证过（或正在验证）的直连地址，避免重复探测 */
   private tunnelTarget = '';
 
-  private child: TerracottaChildProcess | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   /** 当前已排定的下一次轮询时间点（用于空闲 → 快速时提前） */
   private pollDueAt = 0;
@@ -885,7 +868,6 @@ export class TerracottaService {
       stdio: 'ignore',
       windowsHide: true,
     }) as unknown as TerracottaChildProcess;
-    this.child = child;
 
     child.on('error', (err) => {
       const message = `启动陶瓦联机失败：${err.message}`;
@@ -900,7 +882,6 @@ export class TerracottaService {
     // ⚠️ 刻意忽略 exit：Windows 下 --hmcl 引导进程写完端口文件就会退出，
     // 真正的工作进程是 detached 子进程。存活判定只走 /state 轮询。
     child.on('exit', (code) => {
-      this.child = null;
       log.debug(`[terracotta] --hmcl 引导进程退出（code=${code}），按预期忽略`);
     });
 
@@ -1022,7 +1003,6 @@ export class TerracottaService {
       await client.panic();
     }
 
-    this.child = null;
     this.phase = 'stopped';
     this.port = 0;
     this.meta = null;

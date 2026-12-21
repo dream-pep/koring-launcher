@@ -71,11 +71,9 @@ interface ElectronAPI {
   terracottaHost: (payload?: { player?: string; publicNodes?: string[] }) => Promise<unknown>;
   terracottaGuest: (payload: { room: string; player?: string; publicNodes?: string[] }) => Promise<unknown>;
   terracottaReset: () => Promise<unknown>;
-  terracottaFetchLog: () => Promise<unknown>;
   terracottaOpenDir: () => Promise<unknown>;
   terracottaPickBinary: () => Promise<unknown>;
   terracottaClearBinary: () => Promise<unknown>;
-  terracottaCheckNodes: (nodes?: string[]) => Promise<unknown>;
   onTerracottaStatus: (callback: (data: unknown) => void) => () => void;
   onTerracottaInstallProgress: (callback: (data: unknown) => void) => () => void;
 

@@ -196,11 +196,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   terracottaGuest: (payload: { room: string; player?: string; publicNodes?: string[] }) =>
     ipcRenderer.invoke('terracotta:guest', payload),
   terracottaReset: () => ipcRenderer.invoke('terracotta:reset'),
-  terracottaFetchLog: () => ipcRenderer.invoke('terracotta:fetch-log'),
   terracottaOpenDir: () => ipcRenderer.invoke('terracotta:open-dir'),
   terracottaPickBinary: () => ipcRenderer.invoke('terracotta:pick-binary'),
   terracottaClearBinary: () => ipcRenderer.invoke('terracotta:clear-binary'),
-  terracottaCheckNodes: (nodes?: string[]) => ipcRenderer.invoke('terracotta:check-nodes', { nodes }),
   onTerracottaStatus: (callback: (data: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
     ipcRenderer.on('terracotta:status', handler);

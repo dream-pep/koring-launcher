@@ -1,7 +1,7 @@
 import { ipcInvoke, onIpcEvent } from './ipc';
 import { CACHE_TTL, cacheKey, cached, invalidate } from '../lib/data-cache';
 import type {
-  ImportMode, InstallLocation, InstallProgress, InstanceConfig, InstanceDependencyInfo,
+  ImportMode, InstallProgress, InstanceConfig, InstanceDependencyInfo,
   InstanceIconInfo, InstanceIntegrityInfo, InstanceNameCheck, InstanceRuntime, LoaderOption,
 } from '@shared/instance';
 import type {
@@ -194,6 +194,19 @@ export async function verifyInstance(name: string, gamePath: string): Promise<In
   return ipcInvoke<InstanceIntegrityInfo>('instance:verify', { name, gamePath });
 }
 
+/** 启动环境体检：不抛错，缺版本时返回 problem 供 UI 展示并引导修复 */
+export async function getInstanceLaunchInfo(
+  name: string,
+  gamePath: string
+): Promise<{
+  launch: InstanceLaunchInfo | null;
+  dependency: InstanceDependencyInfo | null;
+  plan: unknown;
+  problem?: { code: string; message: string };
+}> {
+  return ipcInvoke('instance:launch-info', { name, gamePath });
+}
+
 // 版本信息（含发布时间和类型）
 export interface VersionEntry {
   id: string;
@@ -284,54 +297,11 @@ export async function openPath(target: string): Promise<{ error: string }> {
   return ipcInvoke<{ error: string }>('system:open-path', { path: target });
 }
 
-export async function getForgeVersionList(mcVersion?: string): Promise<string[]> {
-  return cached(cacheKey('versions:forge', mcVersion ?? 'all'), CACHE_TTL.long, () =>
-    ipcInvoke<string[]>('instance:forge-version-list', { mcVersion }),
-  );
-}
-
-export async function getFabricVersionList(mcVersion?: string): Promise<string[]> {
-  return cached(cacheKey('versions:fabric', mcVersion ?? 'all'), CACHE_TTL.long, () =>
-    ipcInvoke<string[]>('instance:fabric-version-list', { mcVersion }),
-  );
-}
-
-export async function getQuiltVersionList(mcVersion?: string): Promise<string[]> {
-  return cached(cacheKey('versions:quilt', mcVersion ?? 'all'), CACHE_TTL.long, () =>
-    ipcInvoke<string[]>('instance:quilt-version-list', { mcVersion }),
-  );
-}
-
-export async function getNeoForgeVersionList(mcVersion?: string): Promise<string[]> {
-  return cached(cacheKey('versions:neoforge', mcVersion ?? 'all'), CACHE_TTL.long, () =>
-    ipcInvoke<string[]>('instance:neoforge-version-list', { mcVersion }),
-  );
-}
-
 // ==================== 安装表单所需的元数据接口 ====================
 
 /** 实例名预检（格式 + 目录占用） */
 export async function checkInstanceName(name: string, gamePath: string): Promise<InstanceNameCheck> {
   return ipcInvoke<InstanceNameCheck>('instance:check', { name, gamePath });
-}
-
-/** 带归属信息的实例（多安装位置聚合后的条目） */
-export interface InstanceWithLocation extends InstanceInfo {
-  /** 实例所属游戏根目录（绝对路径） */
-  gamePath: string;
-  /** 所属安装位置的展示名 */
-  locationLabel: string;
-  isDefaultLocation: boolean;
-}
-
-/** 跨安装位置聚合实例列表（按最近游玩时间倒序） */
-export async function listAllInstances(): Promise<{
-  locations: InstallLocation[];
-  instances: InstanceWithLocation[];
-}> {
-  return cached('instances:all', CACHE_TTL.short, () =>
-    ipcInvoke('instance:list-all'),
-  );
 }
 
 /** 加载器目录：一次拿到所有加载器类型、可用性与版本列表 */

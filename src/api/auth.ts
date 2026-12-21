@@ -12,10 +12,6 @@ export interface AuthResult {
   };
 }
 
-export async function offlineLogin(username: string): Promise<AuthResult> {
-  return ipcInvoke<AuthResult>('auth:offline-login', { username });
-}
-
 export async function microsoftLoginStart(clientId: string, redirectUri?: string) {
   return ipcInvoke<{ state: string; authUrl: string }>(
     'auth:microsoft-login-start',

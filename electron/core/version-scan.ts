@@ -85,11 +85,6 @@ function rememberJson(key: string, entry: CachedJson): void {
   }
 }
 
-/** 清空版本 JSON 缓存（一般无需调用：文件变化会按 mtime/size 自动失效） */
-export function clearVersionJsonCache(): void {
-  jsonCache.clear();
-}
-
 export function readVersionJson<T = VersionJsonLite>(file: string): T | null {
   const key = path.resolve(file);
   let stat: fs.Stats;
@@ -159,10 +154,6 @@ export function detectLoaderVersionsFromJson(json: VersionJsonLite | null): Part
     }
   }
   return found;
-}
-
-export function detectLoaders(jsonPath: string): string[] {
-  return detectLoadersFromJson(readVersionJson(jsonPath));
 }
 
 export interface VersionChain {

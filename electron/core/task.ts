@@ -62,14 +62,6 @@ export interface SimTaskParams {
   steps?: number;
 }
 
-interface ModInstallTaskParams {
-  projectId: string;
-  versionId?: string;
-  gamePath: string;
-  source: 'modrinth' | 'curseforge';
-  projectType?: 'mod' | 'resourcepack' | 'shader';
-}
-
 // 执行器工厂：根据参数与钩子创建 @xmcl/task 任务
 type ExecutorFactory = (params: Record<string, unknown>, hooks: TaskHooks) => Task<unknown>;
 

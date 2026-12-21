@@ -4,7 +4,7 @@ import { resolveGamePath } from '../core/paths';
 import { getConfig, type AppConfig } from '../config';
 import { handleResult } from './ipc-result';
 
-const { ipcMain, app } = electron;
+const { app } = electron;
 
 interface WinRef {
   mainWindow: electron.BrowserWindow | null;

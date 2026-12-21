@@ -3,7 +3,6 @@ const { ipcMain } = electron;
 import {
   requestDeviceCode,
   pollForTokenOnce,
-  refreshAccessToken,
   saveKoringAuth,
   readKoringAuth,
   deleteKoringAuth,
@@ -42,14 +41,6 @@ export function registerKoringAuthHandlers() {
       return { success: false, data: null, error: msg };
     }
   });
-
-  handleResult('koring-auth:refresh', async () => {
-    const stored = readKoringAuth();
-    if (!stored?.refresh_token) throw new Error('No refresh token');
-    const result = await refreshAccessToken(stored.refresh_token);
-    const user = saveKoringAuth(result);
-    return { user };
-  }, String);
 
   /**
    * 只返回渲染端展示所需的资料（user / expires_at）。

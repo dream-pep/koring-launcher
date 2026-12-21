@@ -10,18 +10,10 @@ import {
   diagnoseInstance,
   verifyInstance,
   getMinecraftVersionList,
-  getForgeVersionList,
-  getFabricVersionList,
-  getQuiltVersionList,
-  getNeoForgeVersionList,
   getLoaderCatalog,
   checkInstanceName,
-  listInstallLocations,
-  listAllInstances,
   importExistingInstance,
-  inspectVersionLoaders,
   planInstanceLaunch,
-  scanGameDirectories,
   readInstanceIcon,
   setInstanceIcon,
   clearInstanceIcon,
@@ -232,41 +224,13 @@ export function registerInstanceHandlers(win: WinRef) {
   handleResult('instance:check', async (payload: { name: string; gamePath: string }) =>
     checkInstanceName(payload.name, payload.gamePath));
 
-  /** 所有可用安装位置（默认目录 + 已添加的游戏目录） */
-  handleResult('instance:locations', async () => listInstallLocations());
-
-  /** 跨安装位置聚合实例列表（每条带所属 gamePath / 位置名） */
-  handleResult('instance:list-all', async () => listAllInstances());
-
   // 版本列表 APIs
   handleResult('instance:version-list', async (payload: { type?: string }) =>
     getMinecraftVersionList(payload?.type));
 
-  handleResult('instance:forge-version-list', async (payload: { mcVersion?: string }) =>
-    getForgeVersionList(payload?.mcVersion));
-
-  handleResult('instance:fabric-version-list', async (payload: { mcVersion?: string }) =>
-    getFabricVersionList(payload?.mcVersion));
-
-  handleResult('instance:quilt-version-list', async (payload: { mcVersion?: string }) =>
-    getQuiltVersionList(payload?.mcVersion));
-
-  handleResult('instance:neoforge-version-list', async (payload: { mcVersion?: string }) =>
-    getNeoForgeVersionList(payload?.mcVersion));
-
   /** 加载器目录：类型 / 是否可用 / 版本列表 / 默认版本，供安装表单一次拿到 */
   handleResult('instance:loader-catalog', async (payload: { mcVersion?: string }) =>
     getLoaderCatalog(payload?.mcVersion));
-
-  // 读取某个版本 JSON 中实际声明的加载器
-  handleResult('instance:version-loaders', async (payload: { gamePath: string; versionId: string }) =>
-    inspectVersionLoaders(resolveGamePath(payload.gamePath), payload.versionId));
-
-  // 扫描游戏目录中的已安装版本
-  handleResult('instance:scan-dir', async (payload: { gamePath: string }) => {
-    const gamePath = resolveGamePath(payload.gamePath);
-    return { versions: scanGameDirectories(gamePath), folder: inspectGameFolder(gamePath) };
-  });
 
   // 识别用户选择的任意目录（.minecraft / versions / 版本目录 / 实例目录）
   handleResult('instance:inspect-dir', async (payload: { folderPath: string }) => {
