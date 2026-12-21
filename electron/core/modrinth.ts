@@ -198,6 +198,49 @@ export async function getGameVersions(): Promise<string[]> {
     });
 }
 
+interface RawModrinthVersion {
+  id: string;
+  name?: string;
+  version_number?: string;
+  game_versions?: string[];
+  loaders?: string[];
+  files?: Array<{
+    filename: string;
+    url: string;
+    size: number;
+    primary: boolean;
+    hashes?: { sha1?: string; sha512?: string };
+  }>;
+  dependencies?: Array<{
+    version_id?: string | null;
+    project_id?: string | null;
+    dependency_type?: string;
+  }>;
+}
+
+/** Modrinth 版本 JSON → ModVersionResult（缺字段时给默认值） */
+export function mapRawVersion(v: RawModrinthVersion): ModVersionResult {
+  return {
+    id: v.id,
+    name: v.name ?? v.version_number ?? v.id,
+    versionNumber: v.version_number ?? v.id,
+    gameVersions: v.game_versions ?? [],
+    loaders: v.loaders ?? [],
+    files: (v.files ?? []).map((f) => ({
+      filename: f.filename,
+      url: f.url,
+      size: f.size,
+      primary: f.primary,
+      hashes: f.hashes,
+    })),
+    dependencies: (v.dependencies ?? []).map((d) => ({
+      versionId: d.version_id,
+      projectId: d.project_id,
+      dependencyType: d.dependency_type,
+    })),
+  };
+}
+
 export async function getModVersions(
   projectId: string,
   gameVersion?: string,
@@ -212,48 +255,8 @@ export async function getModVersions(
     const response = await net.fetch(`${MODRINTH_API}/project/${projectId}/version?${params.toString()}`);
     if (!response.ok) throw new Error(`Modrinth versions failed: ${response.status}`);
 
-    const data = await response.json() as Array<{
-      id: string;
-      name: string;
-      version_number: string;
-      game_versions: string[];
-      loaders: string[];
-      files: Array<{
-        filename: string;
-        url: string;
-        size: number;
-        primary: boolean;
-        hashes?: {
-          sha1?: string;
-          sha512?: string;
-        };
-      }>;
-      dependencies?: Array<{
-        version_id?: string | null;
-        project_id?: string | null;
-        dependency_type?: string;
-      }>;
-    }>;
-
-    return data.map((v) => ({
-      id: v.id,
-      name: v.name,
-      versionNumber: v.version_number,
-      gameVersions: v.game_versions,
-      loaders: v.loaders,
-      files: v.files.map((f) => ({
-        filename: f.filename,
-        url: f.url,
-        size: f.size,
-        primary: f.primary,
-        hashes: f.hashes,
-      })),
-      dependencies: (v.dependencies ?? []).map((d) => ({
-        versionId: d.version_id,
-        projectId: d.project_id,
-        dependencyType: d.dependency_type,
-      })),
-    }));
+    const data = await response.json() as RawModrinthVersion[];
+    return data.map(mapRawVersion);
   }
 
   throw new Error(`CurseForge versions not implemented`);

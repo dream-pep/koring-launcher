@@ -48,68 +48,52 @@ export function registerAuthHandlers() {
   handleResult('auth:accounts-list', () => readAuthStore(), String);
 
   // 添加离线账号
-  ipcMain.handle('auth:account-add-offline', async (_event, payload: { username: string }) => {
-    try {
-      const username = (payload?.username || '').trim();
-      if (!username) {
-        return { success: false, data: null, error: '用户名不能为空' };
-      }
-      if (username.length > 16) {
-        return { success: false, data: null, error: '用户名长度不能超过 16 个字符' };
-      }
+  handleResult('auth:account-add-offline', async (payload: { username: string }) => {
+    const username = (payload?.username || '').trim();
+    if (!username) throw new Error('用户名不能为空');
+    if (username.length > 16) throw new Error('用户名长度不能超过 16 个字符');
 
-      const user = await offlineLogin(username);
-      const now = Date.now();
-      const account: AuthAccount = {
-        id: crypto.randomUUID(),
-        type: 'offline',
-        username: user.username,
-        uuid: user.uuid,
-        addedAt: now,
-        lastLoginAt: now,
-      };
+    const user = await offlineLogin(username);
+    const now = Date.now();
+    const account: AuthAccount = {
+      id: crypto.randomUUID(),
+      type: 'offline',
+      username: user.username,
+      uuid: user.uuid,
+      addedAt: now,
+      lastLoginAt: now,
+    };
 
-      const store = upsertAccount(readAuthStore(), account);
-      writeAuthStore(store);
-      return { success: true, data: store, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: e instanceof Error ? e.message : String(e) };
-    }
+    const store = upsertAccount(readAuthStore(), account);
+    writeAuthStore(store);
+    return store;
   });
 
   // 添加 LittleSkin 账号（Yggdrasil 登录）
-  ipcMain.handle('auth:account-add-littleskin', async (_event, payload: { username: string; password: string }) => {
-    try {
-      const username = (payload?.username || '').trim();
-      const password = payload?.password || '';
-      if (!username) {
-        return { success: false, data: null, error: '请输入 LittleSkin 用户名' };
-      }
-      if (!password) {
-        return { success: false, data: null, error: '请输入 LittleSkin 密码' };
-      }
+  handleResult('auth:account-add-littleskin', async (payload: { username: string; password: string }) => {
+    const username = (payload?.username || '').trim();
+    const password = payload?.password || '';
+    if (!username) throw new Error('请输入 LittleSkin 用户名');
+    if (!password) throw new Error('请输入 LittleSkin 密码');
 
-      const profile = await littleskinLogin(username, password);
-      const now = Date.now();
-      const account: AuthAccount = {
-        id: crypto.randomUUID(),
-        type: 'littleskin',
-        username: profile.username,
-        uuid: profile.uuid,
-        accessToken: profile.accessToken,
-        clientToken: profile.clientToken,
-        // LittleSkin 官方头像接口
-        avatarUrl: `https://littleskin.cn/avatar/player/${profile.uuid}?size=64`,
-        addedAt: now,
-        lastLoginAt: now,
-      };
+    const profile = await littleskinLogin(username, password);
+    const now = Date.now();
+    const account: AuthAccount = {
+      id: crypto.randomUUID(),
+      type: 'littleskin',
+      username: profile.username,
+      uuid: profile.uuid,
+      accessToken: profile.accessToken,
+      clientToken: profile.clientToken,
+      // LittleSkin 官方头像接口
+      avatarUrl: `https://littleskin.cn/avatar/player/${profile.uuid}?size=64`,
+      addedAt: now,
+      lastLoginAt: now,
+    };
 
-      const store = upsertAccount(readAuthStore(), account);
-      writeAuthStore(store);
-      return { success: true, data: store, error: null };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: e instanceof Error ? e.message : String(e) };
-    }
+    const store = upsertAccount(readAuthStore(), account);
+    writeAuthStore(store);
+    return store;
   });
 
   // 删除账号

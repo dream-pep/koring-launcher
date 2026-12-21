@@ -22,31 +22,12 @@ import {
   KORING_DEVICE_REQUIRED_MESSAGE,
   isKoringDeviceServiceEnabled,
 } from '../core/koring-device';
+import { handleResult } from './ipc-result';
 
-const { ipcMain, dialog, shell, BrowserWindow } = electron;
+const { dialog, shell, BrowserWindow } = electron;
 
 interface WinRef {
   mainWindow: electron.BrowserWindow | null;
-}
-
-interface IpcResult<T> {
-  success: boolean;
-  data: T | null;
-  error: string | null;
-}
-
-function fail(error: string): IpcResult<null> {
-  return { success: false, data: null, error };
-}
-
-/** 把同步/异步 handler 的异常统一转成 { success:false, error } */
-async function guard<T>(action: () => T | Promise<T>): Promise<IpcResult<T>> {
-  try {
-    const data = await action();
-    return { success: true, data, error: null };
-  } catch (e) {
-    return { success: false, data: null, error: e instanceof Error ? e.message : String(e) };
-  }
 }
 
 /** Koring Link 联机依赖 KoringDevice 服务；关闭后拒绝启动/开房/加入 */
@@ -68,79 +49,60 @@ export function registerTerracottaHandlers(win: WinRef) {
 
   // 当前完整状态（二进制信息 + 进程状态 + 快照 + 安装状态）
   // 联机服务不在启动器启动时自启：渲染端首次查询状态（打开联机页等）时按需准备并拉起一次
-  ipcMain.handle('terracotta:status', () =>
-    guard(() => {
-      if (isKoringDeviceServiceEnabled()) terracottaService.autoStartOnDemand();
-      return terracottaService.getFreshStatus();
-    }),
-  );
+  handleResult('terracotta:status', () => {
+    if (isKoringDeviceServiceEnabled()) terracottaService.autoStartOnDemand();
+    return terracottaService.getFreshStatus();
+  });
 
   // 运行时下载安装；立即返回当前状态，进度走事件
-  ipcMain.handle(
-    'terracotta:install',
-    (_event, payload: { force?: boolean } | undefined) =>
-      guard(() => terracottaService.install(Boolean(payload?.force))),
-  );
+  handleResult('terracotta:install', (payload: { force?: boolean } | undefined) =>
+    terracottaService.install(Boolean(payload?.force)));
 
   // 启动 / 停止
-  ipcMain.handle('terracotta:start', (_event, payload: TcStartPayload | undefined) =>
-    guard(() => {
-      assertKoringDeviceEnabled();
-      return terracottaService.start(payload);
-    }),
-  );
-  ipcMain.handle('terracotta:stop', () => guard(() => terracottaService.stop()));
+  handleResult('terracotta:start', (payload: TcStartPayload | undefined) => {
+    assertKoringDeviceEnabled();
+    return terracottaService.start(payload);
+  });
+  handleResult('terracotta:stop', () => terracottaService.stop());
 
   // 开房 / 加入房间
-  ipcMain.handle('terracotta:host', (_event, payload: TcHostPayload | undefined) =>
-    guard(() => {
-      assertKoringDeviceEnabled();
-      return terracottaService.host(payload ?? {});
-    }),
-  );
-  ipcMain.handle('terracotta:guest', (_event, payload: TcGuestPayload | undefined) => {
+  handleResult('terracotta:host', (payload: TcHostPayload | undefined) => {
+    assertKoringDeviceEnabled();
+    return terracottaService.host(payload ?? {});
+  });
+  handleResult('terracotta:guest', (payload: TcGuestPayload | undefined) => {
     const room = (payload?.room ?? '').trim();
     // 本地预校验：格式不对直接返回可读文案，不必先启动服务再等上游 400
-    if (!isValidRoomCode(room)) {
-      return Promise.resolve(fail('房间码格式不正确，请检查后重试'));
-    }
-    return guard(() => {
-      assertKoringDeviceEnabled();
-      return terracottaService.guest({ ...(payload as TcGuestPayload), room });
-    });
+    if (!isValidRoomCode(room)) throw new Error('房间码格式不正确，请检查后重试');
+    assertKoringDeviceEnabled();
+    return terracottaService.guest({ ...(payload as TcGuestPayload), room });
   });
 
   // 重置回 waiting（非 waiting 下可能让进程消失，服务内部按「已停止」处理）
-  ipcMain.handle('terracotta:reset', () => guard(() => terracottaService.reset()));
+  handleResult('terracotta:reset', () => terracottaService.reset());
 
   // 打开数据目录
-  ipcMain.handle('terracotta:open-dir', () =>
-    guard(async () => {
-      const dir = terracottaService.getDataDir();
-      fs.mkdirSync(dir, { recursive: true });
-      const error = await shell.openPath(dir);
-      if (error) throw new Error(`打开目录失败：${error}`);
-      return { path: dir };
-    }),
-  );
+  handleResult('terracotta:open-dir', async () => {
+    const dir = terracottaService.getDataDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const error = await shell.openPath(dir);
+    if (error) throw new Error(`打开目录失败：${error}`);
+    return { path: dir };
+  });
 
   // 选择本地二进制（取消返回 null，渲染端据此忽略）
-  ipcMain.handle('terracotta:pick-binary', () =>
-    guard(async () => {
-      const filters =
-        process.platform === 'win32'
-          ? [{ name: '可执行文件', extensions: ['exe'] }]
-          : [{ name: '可执行文件', extensions: ['*'] }];
-      const result = win.mainWindow
-        ? await dialog.showOpenDialog(win.mainWindow, { properties: ['openFile'], filters })
-        : await dialog.showOpenDialog({ properties: ['openFile'], filters });
-      if (result.canceled || result.filePaths.length === 0) return null;
-      return { path: path.resolve(result.filePaths[0]) };
-    }),
-  );
+  handleResult('terracotta:pick-binary', async () => {
+    const filters =
+      process.platform === 'win32'
+        ? [{ name: '可执行文件', extensions: ['exe'] }]
+        : [{ name: '可执行文件', extensions: ['*'] }];
+    const result = win.mainWindow
+      ? await dialog.showOpenDialog(win.mainWindow, { properties: ['openFile'], filters })
+      : await dialog.showOpenDialog({ properties: ['openFile'], filters });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return { path: path.resolve(result.filePaths[0]) };
+  });
 
   // 清除自定义二进制路径，恢复自动定位
-  ipcMain.handle('terracotta:clear-binary', () =>
-    guard(() => terracottaService.clearCustomBinary()),
-  );
+  handleResult('terracotta:clear-binary', () => terracottaService.clearCustomBinary());
 }

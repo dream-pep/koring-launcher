@@ -19,8 +19,6 @@
 import electron from 'electron';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
-import https from 'node:https';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { getConfig, updateConfig, TERRACOTTA_DEFAULT_PUBLIC_NODES } from '../config';
@@ -43,6 +41,7 @@ import {
   type TcStateName,
   type TerracottaStatus,
 } from './terracotta-protocol';
+import { downloadToFile } from './http-download';
 
 const { app } = electron;
 
@@ -248,65 +247,6 @@ async function resolveReleaseAsset(versionTag: string, targetSuffix: string): Pr
   }
   log.info(`[terracotta] 选中资产：${asset.name}`);
   return { name: asset.name, url: asset.browser_download_url, size: Number(asset.size) || 0 };
-}
-
-/** 下载文件（跟随最多 5 次重定向，按 content-length 回报进度） */
-function downloadWithProgress(
-  url: string,
-  dest: string,
-  expectedSize: number,
-  onProgress: (transferred: number, total: number) => void,
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const request = (target: string, redirects: number): void => {
-      const lib = target.startsWith('https:') ? https : http;
-      const req = lib.get(
-        target,
-        { headers: { 'User-Agent': USER_AGENT, Accept: '*/*' } },
-        (res) => {
-          const status = res.statusCode ?? 0;
-          if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
-            res.resume();
-            if (redirects >= 5) {
-              reject(new Error('下载重定向次数过多'));
-              return;
-            }
-            request(new URL(res.headers.location, target).toString(), redirects + 1);
-            return;
-          }
-          if (status !== 200) {
-            res.resume();
-            reject(new Error(`下载失败：HTTP ${status}`));
-            return;
-          }
-          const total = Number(res.headers['content-length'] ?? expectedSize) || expectedSize;
-          let transferred = 0;
-          const stream = fs.createWriteStream(dest);
-          res.on('data', (chunk: Buffer) => {
-            transferred += chunk.length;
-            onProgress(transferred, total);
-          });
-          res.on('error', reject);
-          stream.on('error', reject);
-          stream.on('finish', () => {
-            stream.close(() => {
-              if (expectedSize > 0 && transferred !== expectedSize) {
-                reject(new Error(`安装包大小不符（${transferred}/${expectedSize}）`));
-                return;
-              }
-              resolve();
-            });
-          });
-          res.pipe(stream);
-        },
-      );
-      req.on('error', reject);
-      req.setTimeout(DOWNLOAD_TIMEOUT_MS, () => {
-        req.destroy(new Error('下载超时'));
-      });
-    };
-    request(url, 0);
-  });
 }
 
 /** 读取 tar 头里的 C 字符串字段（NUL 结尾） */
@@ -695,16 +635,22 @@ export class TerracottaService {
       fs.mkdirSync(tmpDir, { recursive: true });
       const archivePath = path.join(tmpDir, 'pkg.tar.gz');
       log.info(`[terracotta] 开始下载 ${asset.url}`);
-      await downloadWithProgress(asset.url, archivePath, asset.size, (transferred, total) => {
-        const percent = total > 0 ? Math.min(99, Math.round((transferred / total) * 100)) : 0;
-        this.setInstall({
-          active: true,
-          stage: 'download',
-          percent,
-          transferred,
-          total,
-          message: `正在下载陶瓦联机 ${versionTag}…`,
-        });
+      await downloadToFile(asset.url, archivePath, {
+        userAgent: USER_AGENT,
+        expectedSize: asset.size,
+        label: '下载',
+        timeoutMs: DOWNLOAD_TIMEOUT_MS,
+        onProgress: (transferred, total) => {
+          const percent = total > 0 ? Math.min(99, Math.round((transferred / total) * 100)) : 0;
+          this.setInstall({
+            active: true,
+            stage: 'download',
+            percent,
+            transferred,
+            total,
+            message: `正在下载陶瓦联机 ${versionTag}…`,
+          });
+        },
       });
 
       this.setInstall(

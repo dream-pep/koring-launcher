@@ -1,16 +1,18 @@
 import electron from 'electron';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { finished } from 'node:stream/promises';
 
 import {
   getModVersions,
+  mapRawVersion,
   type ContentProjectType,
   type ModVersionFile,
   type ModVersionResult,
 } from './modrinth';
 import { withWriteLimit } from './write-limiter';
+import { hashFile } from './file-hash';
 
 const { net } = electron;
 const MODRINTH_API = 'https://api.modrinth.com/v2';
@@ -43,16 +45,6 @@ function abortError(): Error {
 
 function checkAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw abortError();
-}
-
-async function hashFile(filePath: string, algorithm: 'sha1' | 'sha512'): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const hash = createHash(algorithm);
-    const stream = fs.createReadStream(filePath);
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('end', () => resolve(hash.digest('hex')));
-    stream.on('error', reject);
-  });
 }
 
 export async function fileMatches(filePath: string, file: ModVersionFile): Promise<boolean> {
@@ -178,46 +170,6 @@ export async function downloadFileWithRetry(
     }
   }
   throw lastError instanceof Error ? lastError : new Error('下载失败，请稍后重试');
-}
-
-function mapRawVersion(v: {
-  id: string;
-  name?: string;
-  version_number?: string;
-  game_versions?: string[];
-  loaders?: string[];
-  files?: Array<{
-    filename: string;
-    url: string;
-    size: number;
-    primary: boolean;
-    hashes?: { sha1?: string; sha512?: string };
-  }>;
-  dependencies?: Array<{
-    version_id?: string | null;
-    project_id?: string | null;
-    dependency_type?: string;
-  }>;
-}): ModVersionResult {
-  return {
-    id: v.id,
-    name: v.name ?? v.version_number ?? v.id,
-    versionNumber: v.version_number ?? v.id,
-    gameVersions: v.game_versions ?? [],
-    loaders: v.loaders ?? [],
-    files: (v.files ?? []).map((f) => ({
-      filename: f.filename,
-      url: f.url,
-      size: f.size,
-      primary: f.primary,
-      hashes: f.hashes,
-    })),
-    dependencies: (v.dependencies ?? []).map((d) => ({
-      versionId: d.version_id,
-      projectId: d.project_id,
-      dependencyType: d.dependency_type,
-    })),
-  };
 }
 
 async function fetchVersionById(versionId: string): Promise<ModVersionResult> {

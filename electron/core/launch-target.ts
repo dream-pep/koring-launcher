@@ -9,6 +9,7 @@ import {
   readVersionChain,
   readVersionJson,
 } from './version-scan';
+import { exists, isDirectory } from './fs-utils';
 
 /**
  * 启动目标解析（纯逻辑，不 import electron / @xmcl）。
@@ -92,22 +93,6 @@ export class LaunchError extends Error {
     this.name = 'LaunchError';
     this.code = code;
     this.detail = detail;
-  }
-}
-
-function exists(target: string): boolean {
-  try {
-    return fs.existsSync(target);
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(target: string): boolean {
-  try {
-    return fs.statSync(target).isDirectory();
-  } catch {
-    return false;
   }
 }
 

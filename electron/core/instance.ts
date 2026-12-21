@@ -58,6 +58,7 @@ import type {
   InstanceIconInfo, InstanceIntegrityInfo, InstanceNameCheck, InstanceNameProblemCode,
   InstanceRuntime, LoaderOption, LoaderType,
 } from '../shared/instance';
+import { exists, isDirectory, normalizeForCompare } from './fs-utils';
 export type {
   ImportMode, InstallLocation, InstallProgress, InstanceConfig, InstanceDependencyInfo,
   InstanceIconInfo, InstanceIntegrityInfo, InstanceNameCheck, InstanceNameProblemCode,
@@ -139,22 +140,6 @@ export interface ImportInstanceOptions {
 
 export function getInstanceConfigPath(instancePath: string): string {
   return path.join(instancePath, INSTANCE_CONFIG_FILE);
-}
-
-function exists(target: string): boolean {
-  try {
-    return fs.existsSync(target);
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(target: string): boolean {
-  try {
-    return fs.statSync(target).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function countFiles(dir: string, ext?: string): number {
@@ -355,11 +340,6 @@ function isWritable(target: string): boolean {
       return false;
     }
   }
-}
-
-function normalizeForCompare(target: string): string {
-  const resolved = path.resolve(target).replace(/[\\/]+$/, '');
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
 /** 列出所有可用安装位置（默认目录在首位，按路径去重） */
