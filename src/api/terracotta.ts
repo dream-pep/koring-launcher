@@ -5,6 +5,16 @@ export type {
   TerracottaStatus,
 } from "@shared/terracotta";
 
+/** 公共节点连通性检测结果（主进程 DNS / TCP / HTTPS 探测） */
+export interface TerracottaNodeProbe {
+  node: string;
+  ok: boolean;
+  kind: "tcp" | "udp" | "https" | "unknown";
+  /** 取地址节点解析出的真实地址 */
+  resolved: string | null;
+  detail: string;
+}
+
 /** 渲染端首次渲染用的空状态（真实状态由 terracotta:status 拉取） */
 export const EMPTY_TERRACOTTA_STATUS: TerracottaStatus = {
   binary: { installed: false, path: "", version: "", source: "none" },
@@ -112,6 +122,20 @@ export async function pickTerracottaBinary(): Promise<string> {
 
 export async function clearTerracottaBinary(): Promise<TerracottaStatus> {
   return call<TerracottaStatus>("terracottaClearBinary", "terracotta:clear-binary");
+}
+
+/**
+ * 公共节点连通性检测：主进程只做 DNS / TCP / HTTPS 探测，不启动陶瓦进程。
+ * 传空则检测配置里已保存的节点。
+ */
+export async function checkTerracottaNodes(nodes?: string[]): Promise<TerracottaNodeProbe[]> {
+  // preload 专用方法的签名是 (nodes?: string[])；回退通道则直接传数组/空对象
+  const data = await call<{ nodes?: TerracottaNodeProbe[] }>(
+    "terracottaCheckNodes",
+    "terracotta:check-nodes",
+    nodes && nodes.length > 0 ? [nodes] : [],
+  );
+  return data?.nodes ?? [];
 }
 
 // ---------- 7.3 事件 ----------
