@@ -38,7 +38,6 @@
 @import "@heroui/styles/variants";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "sonner/dist/styles.css";
 @import "@glass-sdk/liquid-glass/styles.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/inter";
@@ -810,33 +809,7 @@ html[data-transitioning] .silk-snapshot {
   --foreground: oklch(1 0 0);
 }
 
-/* ============================================
-   通知（Sonner）— 玻璃表面 + 状态图标 + spring 进出
-   ============================================ */
-[data-sonner-toaster] {
-  --width: 340px;
-}
-
-.cn-toast {
-  width: 340px !important;
-  padding: 12px 14px !important;
-  gap: 10px !important;
-  border-radius: 14px !important;
-  border: 1px solid var(--titlebar-border) !important;
-  background: color-mix(in oklch, var(--popover) 90%, transparent) !important;
-  color: var(--popover-foreground) !important;
-  box-shadow:
-    0 18px 40px -18px rgba(0, 0, 0, 0.35),
-    0 2px 10px -4px rgba(0, 0, 0, 0.18) !important;
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  transition:
-    transform 420ms var(--ease-spring),
-    opacity 260ms ease,
-    height 320ms ease !important;
-}
-
-/* 通知面板卡片：复用 toast 的表面配方（popover 90% + 细边框 + 柔阴影 + 磨砂） */
+/* 通知面板卡片：popover 90% + 细边框 + 柔阴影 + 磨砂 */
 .notice-surface {
   border: 1px solid var(--titlebar-border);
   background: color-mix(in oklch, var(--popover) 90%, transparent);
@@ -846,116 +819,6 @@ html[data-transitioning] .silk-snapshot {
     0 2px 10px -4px rgba(0, 0, 0, 0.18);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
-}
-
-.cn-toast-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  border-radius: 8px;
-  background: var(--muted);
-  color: var(--muted-foreground);
-}
-
-.cn-toast[data-type="success"] .cn-toast-icon {
-  background: rgba(16, 185, 129, 0.14);
-  color: #059669;
-}
-.cn-toast[data-type="error"] .cn-toast-icon {
-  background: color-mix(in oklch, var(--destructive) 14%, transparent);
-  color: var(--destructive);
-}
-.cn-toast[data-type="warning"] .cn-toast-icon {
-  background: rgba(245, 158, 11, 0.16);
-  color: #b45309;
-}
-.cn-toast[data-type="info"] .cn-toast-icon {
-  background: rgba(59, 130, 246, 0.14);
-  color: #2563eb;
-}
-.cn-toast[data-type="loading"] .cn-toast-icon {
-  background: var(--muted);
-  color: var(--muted-foreground);
-}
-
-:root.dark .cn-toast[data-type="success"] .cn-toast-icon {
-  color: #34d399;
-}
-:root.dark .cn-toast[data-type="warning"] .cn-toast-icon {
-  color: #fbbf24;
-}
-:root.dark .cn-toast[data-type="info"] .cn-toast-icon {
-  color: #60a5fa;
-}
-
-.cn-toast-title {
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--popover-foreground);
-}
-
-.cn-toast-desc {
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--muted-foreground);
-}
-
-.cn-toast-action {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  transition: filter 160ms ease, transform 160ms var(--ease-spring-soft);
-}
-.cn-toast-action:hover {
-  filter: brightness(1.06);
-}
-.cn-toast-action:active {
-  transform: scale(0.97);
-}
-
-.cn-toast-cancel {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 500;
-  background: var(--muted);
-  color: var(--muted-foreground);
-  transition: background 160ms ease;
-}
-.cn-toast-cancel:hover {
-  background: color-mix(in oklch, var(--muted) 80%, var(--foreground));
-}
-
-.cn-toast-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-  color: var(--muted-foreground);
-  background: transparent;
-  transition: background 160ms ease, color 160ms ease;
-}
-.cn-toast-close:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
-
-/* 减少动画：通知只保留淡入淡出 */
-@media (prefers-reduced-motion: reduce) {
-  .cn-toast {
-    transition: opacity 160ms ease, height 160ms ease !important;
-  }
 }
 
 /* 通知 toast（v2 NotificationRuntime）：
