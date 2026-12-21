@@ -200,31 +200,6 @@ function buildWidgetData(
   return data;
 }
 
-/**
- * 只读数据接口：只有对应小组件实例已经获得这些 scope 的授权时才返回快照。
- * 需要随数据实时刷新时使用 useWidgetData。
- */
-export function readWidgetData(
-  instanceId: string,
-  scopes: WidgetDataScope[]
-): WidgetDataSnapshot | null {
-  const config = useConfigStore.getState().config;
-  if (permissionStatus(config.widgets.permissions[instanceId], scopes) !== "granted") {
-    return null;
-  }
-  return buildWidgetData(
-    {
-      instances: useInstanceStore.getState().instances,
-      currentInstance: useInstanceStore.getState().currentInstance,
-      tasks: useTaskStore.getState().tasks,
-      username: useAuthStore.getState().user?.username ?? null,
-      update: config.update,
-      appVersion: config.appVersion,
-    },
-    scopes
-  );
-}
-
 function permissionStatus(
   permission: { scopes: string[]; state: "granted" | "denied" } | undefined,
   scopes: WidgetDataScope[]

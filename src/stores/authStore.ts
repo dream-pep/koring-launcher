@@ -61,8 +61,6 @@ interface AuthState {
   addLittleskinAccount: (username: string, password: string) => Promise<boolean>;
   removeAccount: (id: string) => Promise<boolean>;
   setActiveAccount: (id: string) => Promise<boolean>;
-  /** 兼容旧调用：等价于添加离线账号 */
-  loginOffline: (username: string) => Promise<void>;
   startMicrosoftLogin: (clientId: string) => Promise<void>;
   completeMicrosoftLogin: (code: string, clientId: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -149,18 +147,6 @@ export const useAuthStore = create<AuthState>((set) => {
       } catch (e) {
         set({ error: e instanceof Error ? e.message : String(e) });
         return false;
-      }
-    },
-
-    // 兼容旧调用：添加离线账号
-    loginOffline: async (username) => {
-      set({ loading: true, error: null });
-      try {
-        const store = await apiAddOfflineAccount(username);
-        applyStore(store);
-        set({ loading: false });
-      } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e), loading: false });
       }
     },
 

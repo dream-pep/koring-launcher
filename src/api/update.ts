@@ -33,9 +33,6 @@ export const cancelUpdate = (): Promise<null> => ipcInvoke<null>("update:cancel"
 /** 退出并安装（NSIS 静默安装，安装完成自动重启） */
 export const quitAndInstall = (): Promise<null> => ipcInvoke<null>("update:quitAndInstall");
 
-/** 兼容旧调用（VersionCard「立即更新」按钮） */
-export const relaunchApp = quitAndInstall;
-
 /** 查询当前更新状态快照 */
 export const getUpdateState = (): Promise<UpdateStatusPayload> => ipcInvoke<UpdateStatusPayload>("update:getState");
 

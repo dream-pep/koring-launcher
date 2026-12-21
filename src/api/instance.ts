@@ -194,26 +194,6 @@ export async function verifyInstance(name: string, gamePath: string): Promise<In
   return ipcInvoke<InstanceIntegrityInfo>('instance:verify', { name, gamePath });
 }
 
-/** 启动环境体检：不抛错，缺版本时返回 problem 供 UI 展示并引导修复 */
-export async function getInstanceLaunchInfo(
-  name: string,
-  gamePath: string
-): Promise<{
-  launch: InstanceLaunchInfo | null;
-  dependency: InstanceDependencyInfo | null;
-  plan: unknown;
-  problem?: { code: string; message: string };
-}> {
-  return ipcInvoke('instance:launch-info', { name, gamePath });
-}
-
-/** 读取某个版本 JSON 里实际声明的加载器（用于识别当前实例装了哪些加载器） */
-export async function getVersionLoaders(gamePath: string, versionId: string): Promise<string[]> {
-  return cached(cacheKey('versions:loaders', gamePath, versionId), CACHE_TTL.medium, () =>
-    ipcInvoke<string[]>('instance:version-loaders', { gamePath, versionId }),
-  );
-}
-
 // 版本信息（含发布时间和类型）
 export interface VersionEntry {
   id: string;
@@ -254,15 +234,6 @@ export interface GameFolderInfo {
   versions: ScannedVersion[];
   summary: VersionSummary;
   warnings: string[];
-}
-
-/** 扫描某个游戏目录（只读） */
-export async function scanGameDir(
-  gamePath: string
-): Promise<{ versions: ScannedVersion[]; folder: GameFolderInfo | null }> {
-  return ipcInvoke<{ versions: ScannedVersion[]; folder: GameFolderInfo | null }>('instance:scan-dir', {
-    gamePath,
-  });
 }
 
 /** 识别任意用户选择的文件夹：自动上溯到游戏根并汇总版本/启动器信息 */
@@ -344,13 +315,6 @@ export async function checkInstanceName(name: string, gamePath: string): Promise
   return ipcInvoke<InstanceNameCheck>('instance:check', { name, gamePath });
 }
 
-/** 列出所有可用安装位置（默认目录在首位） */
-export async function getInstallLocations(): Promise<InstallLocation[]> {
-  return cached('instances:locations', CACHE_TTL.short, () =>
-    ipcInvoke<InstallLocation[]>('instance:locations'),
-  );
-}
-
 /** 带归属信息的实例（多安装位置聚合后的条目） */
 export interface InstanceWithLocation extends InstanceInfo {
   /** 实例所属游戏根目录（绝对路径） */
@@ -386,18 +350,3 @@ export function onInstallProgress(
   return onIpcEvent('instance:progress', callback);
 }
 
-export function onInstallComplete(
-  callback: (data: {
-    requestId: string;
-    channel?: InstallChannel;
-    data: InstanceInfo;
-  }) => void
-) {
-  return onIpcEvent('instance:install-complete', callback);
-}
-
-export function onInstallError(
-  callback: (data: { requestId: string; channel?: InstallChannel; error: string }) => void
-) {
-  return onIpcEvent('instance:install-error', callback);
-}

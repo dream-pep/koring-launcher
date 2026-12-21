@@ -61,30 +61,6 @@ function SelectTrigger({
   )
 }
 
-function SelectIcon({ className, ...props }: SelectPrimitive.Icon.Props) {
-  return (
-    <SelectPrimitive.Icon
-      data-slot="select-icon"
-      className={cn("shrink-0 text-muted-foreground/60", className)}
-      {...props}
-    >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </SelectPrimitive.Icon>
-  )
-}
-
 function SelectContent({
   className,
   position = "popper",
@@ -158,16 +134,6 @@ function SelectItem({
   )
 }
 
-function SelectLabel({ className, ...props }: SelectPrimitive.Label.Props) {
-  return (
-    <SelectPrimitive.Label
-      data-slot="select-label"
-      className={cn("px-2.5 py-1.5 text-[12px] text-muted-foreground", className)}
-      {...props}
-    />
-  )
-}
-
 function SelectSeparator({
   className,
   ...props
@@ -185,9 +151,7 @@ export {
   Select,
   SelectValue,
   SelectTrigger,
-  SelectIcon,
   SelectContent,
   SelectItem,
-  SelectLabel,
   SelectSeparator,
 }

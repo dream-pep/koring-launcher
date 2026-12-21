@@ -18,10 +18,6 @@ export async function pollForToken(
   return ipcInvoke<{ user: KoringUser }>('koring-auth:poll-token', device_code);
 }
 
-export async function refreshKoringToken(): Promise<{ user: KoringUser }> {
-  return ipcInvoke<{ user: KoringUser }>('koring-auth:refresh');
-}
-
 export async function getKoringUser(): Promise<KoringAuthData | null> {
   return ipcInvoke<KoringAuthData | null>('koring-auth:get-user');
 }

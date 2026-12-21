@@ -121,11 +121,6 @@ export async function resetTerracotta(): Promise<TerracottaStatus> {
   return call<TerracottaStatus>("terracottaReset", "terracotta:reset");
 }
 
-export async function fetchTerracottaLog(): Promise<string> {
-  const data = await call<{ content?: string }>("terracottaFetchLog", "terracotta:fetch-log");
-  return data?.content ?? "";
-}
-
 export async function openTerracottaDir(): Promise<string> {
   const data = await call<{ path?: string }>("terracottaOpenDir", "terracotta:open-dir");
   return data?.path ?? "";
@@ -138,20 +133,6 @@ export async function pickTerracottaBinary(): Promise<string> {
 
 export async function clearTerracottaBinary(): Promise<TerracottaStatus> {
   return call<TerracottaStatus>("terracottaClearBinary", "terracotta:clear-binary");
-}
-
-/**
- * 公共节点连通性检测：主进程只做 DNS / TCP / HTTPS 探测，不启动陶瓦进程。
- * 传空则检测配置里已保存的节点。
- */
-export async function checkTerracottaNodes(nodes?: string[]): Promise<TerracottaNodeProbe[]> {
-  // preload 专用方法的签名是 (nodes?: string[])；回退通道则直接传数组/空对象
-  const data = await call<{ nodes?: TerracottaNodeProbe[] }>(
-    "terracottaCheckNodes",
-    "terracotta:check-nodes",
-    nodes && nodes.length > 0 ? [nodes] : [],
-  );
-  return data?.nodes ?? [];
 }
 
 // ---------- 7.3 事件 ----------

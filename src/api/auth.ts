@@ -35,9 +35,3 @@ export async function microsoftLoginCallback(
   });
 }
 
-export async function validateToken(accessToken: string): Promise<boolean> {
-  const result = await ipcInvoke<{ valid: boolean }>('auth:validate-token', {
-    accessToken,
-  });
-  return result.valid;
-}

@@ -231,8 +231,6 @@ interface TaskState {
   isRunning: () => boolean;
   activeTasks: () => Task[];
   completedTasks: () => Task[];
-  pendingCount: () => number;
-  runningCount: () => number;
 
   // Local task actions (runs executor in browser)
   addTask: (type: TaskType, title: string, description: string | undefined, executor: TaskExecutor) => string;
@@ -266,8 +264,6 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         t.status === "cancelled" ||
         t.status === "interrupted"
     ),
-  pendingCount: () => get().tasks.filter((t) => t.status === "pending").length,
-  runningCount: () => get().tasks.filter((t) => t.status === "running").length,
 
   addTask: (type, title, description, executor) => {
     const id = generateId();

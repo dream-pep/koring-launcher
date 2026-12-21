@@ -9,7 +9,7 @@
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
 import { create } from "zustand";
-import { searchMods, getModDetail, getModVersions, installMod } from "../api/mods";
+import { searchMods, getModVersions, installMod } from "../api/mods";
 import type { ModSearchResult, ModVersionResult, ModSearchResponse } from "../api/mods";
 
 export interface ModSearchParams {
@@ -31,14 +31,12 @@ interface ModsState {
   currentPage: number;
   pageSize: number;
   hasMore: boolean;
-  currentMod: ModSearchResult | null;
   modVersions: ModVersionResult[];
   loading: boolean;
   installing: boolean;
   error: string | null;
 
   search: (params?: ModSearchParams) => Promise<ModSearchResponse | null>;
-  getDetail: (projectId: string, source: "modrinth" | "curseforge") => Promise<void>;
   getVersions: (
     projectId: string,
     gameVersion?: string,
@@ -61,7 +59,6 @@ export const useModsStore = create<ModsState>((set, get) => ({
   currentPage: 1,
   pageSize: 12,
   hasMore: false,
-  currentMod: null,
   modVersions: [],
   loading: false,
   installing: false,
@@ -100,16 +97,6 @@ export const useModsStore = create<ModsState>((set, get) => ({
     }
   },
 
-  getDetail: async (projectId, source) => {
-    set({ loading: true, error: null });
-    try {
-      const detail = await getModDetail(projectId, source);
-      set({ currentMod: detail, loading: false });
-    } catch (e: any) {
-      set({ error: e.message, loading: false });
-    }
-  },
-
   getVersions: async (projectId, gameVersion?, loader?, source = "modrinth") => {
     set({ loading: true, error: null, modVersions: [] });
     try {
@@ -138,7 +125,6 @@ export const useModsStore = create<ModsState>((set, get) => ({
       total: 0,
       currentPage: 1,
       hasMore: false,
-      currentMod: null,
-      modVersions: [],
+          modVersions: [],
     }),
 }));

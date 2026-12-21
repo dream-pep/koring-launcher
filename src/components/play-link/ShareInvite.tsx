@@ -254,14 +254,6 @@ function stackWidthFor(slotCount: number): number {
   return slotCount === 0 ? 0 : AVATAR_SIZE + (slotCount - 1) * AVATAR_SLOT_STEP;
 }
 
-/** 收起态宽度与胶囊左边距都由头像数量推导 */
-export function collapsedWidthFor(avatarCount: number): number {
-  const slots = Math.min(avatarCount, MAX_VISIBLE_SLOTS);
-  const stack = stackWidthFor(slots);
-  const pillLeft = stack === 0 ? NO_AVATAR_INSET : COLLAPSED_INSET + stack + AVATAR_GAP;
-  return pillLeft + COLLAPSED_PILL_WIDTH + COLLAPSED_RIGHT_INSET;
-}
-
 /** 复制图标（按钮文字右侧） */
 function CopyIcon({ size = 14 }: { size?: number }): ReactElement {
   return (

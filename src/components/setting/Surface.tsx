@@ -39,27 +39,4 @@ function Surface({
   );
 }
 
-function SurfaceHeader({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      data-slot="surface-header"
-      className={cn(
-        "flex items-center gap-2 mb-3 pb-3 border-b border-black/[0.06] dark:border-white/[0.06]",
-        className,
-      )}
-      {...props}
-    >
-      {children}
-    </div>
-  );
-}
-
-function SurfaceContent({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div data-slot="surface-content" className={cn("space-y-3", className)} {...props}>
-      {children}
-    </div>
-  );
-}
-
-export { Surface, SurfaceHeader, SurfaceContent }
+export { Surface }

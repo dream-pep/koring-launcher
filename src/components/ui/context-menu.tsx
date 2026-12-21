@@ -78,26 +78,10 @@ function ContextMenuSeparator({ className, ...props }: ContextMenuPrimitive.Sepa
   )
 }
 
-function ContextMenuGroup(props: ContextMenuPrimitive.Group.Props) {
-  return <ContextMenuPrimitive.Group data-slot="context-menu-group" {...props} />
-}
-
-function ContextMenuLabel({ className, ...props }: ContextMenuPrimitive.GroupLabel.Props) {
-  return (
-    <ContextMenuPrimitive.GroupLabel
-      data-slot="context-menu-label"
-      className={cn("px-2.5 py-1.5 text-[12px] text-muted-foreground", className)}
-      {...props}
-    />
-  )
-}
-
 export {
   ContextMenu,
   ContextMenuTrigger,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
-  ContextMenuGroup,
-  ContextMenuLabel,
 }
