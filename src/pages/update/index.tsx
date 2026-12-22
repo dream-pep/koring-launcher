@@ -26,8 +26,31 @@ import clsx from "clsx";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
+import type { Components } from "react-markdown";
 
 const GITHUB_RELEASES = "https://github.com/dream-pep/koring-launcher/releases";
+
+/**
+ * 发布说明可能来自加速源，内容不完全可信：
+ * 允许其中的 HTML（折叠块、图片等），但先按 GitHub 同款白名单过滤，去掉脚本、内嵌页面、样式等；
+ * 链接统一交给系统浏览器打开，不在启动器窗口里跳转。
+ */
+const NOTES_REHYPE_PLUGINS = [rehypeRaw, rehypeSanitize];
+const NOTES_COMPONENTS: Components = {
+  a: ({ href, children, node: _node, ...rest }) => (
+    <a
+      {...rest}
+      href={href}
+      onClick={(event) => {
+        event.preventDefault();
+        if (href) void window.electronAPI?.openExternal(href);
+      }}
+    >
+      {children}
+    </a>
+  ),
+};
 
 /** 主按钮颜色随构建模式：dev 橙 / beta 绿 / run 蓝（与 VersionCard 一致） */
 const MODE_BUTTON_COLORS: Record<string, { bg: string; hover: string }> = {
@@ -279,7 +302,7 @@ export function UpdatePage() {
               </div>
 
               <div className="text-[13.5px] leading-relaxed text-foreground/80 space-y-3 [&_h1]:text-base [&_h1]:font-semibold [&_h1]:text-foreground [&_h2]:text-[15px] [&_h2]:font-semibold [&_h2]:text-foreground [&_h3]:text-sm [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_a]:text-primary [&_a]:underline underline-offset-2 [&_code]:bg-foreground/10 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_code]:text-[12px] [&_pre]:bg-foreground/5 [&_pre]:p-3 [&_pre]:rounded-lg [&_pre]:overflow-x-auto [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_details]:border [&_details]:border-border/50 [&_details]:rounded-lg [&_details]:px-3 [&_details]:py-2 [&_summary]:cursor-pointer [&_summary]:font-medium [&_summary]:text-foreground [&_hr]:border-border/40 [&_blockquote]:border-l-2 [&_blockquote]:border-primary/40 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground">
-                <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
+                <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={NOTES_REHYPE_PLUGINS} components={NOTES_COMPONENTS}>
                   {notes.notes}
                 </ReactMarkdown>
               </div>
