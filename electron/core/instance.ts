@@ -725,7 +725,11 @@ async function resolveLoaderVersion(
   const fetchImpl = source.kind === 'bmclapi' ? mirrorFetch : undefined;
 
   try {
-    if (key === 'forge' || key === 'neoForged') {
+    if (key === 'neoForged') {
+      const [newest] = await getNeoForgeVersionList(mcVersion);
+      return newest || requested;
+    }
+    if (key === 'forge') {
       const list = await xmclGetForgeVersionList({ minecraft: mcVersion });
       const preferred =
         list.versions.find((entry) => entry.type === 'recommended') ||
@@ -774,7 +778,7 @@ async function installLoaders(
   if (runtime.neoForged) {
     report('installing-neoforged', `正在安装 NeoForge ${runtime.neoForged}…`);
     const version = await resolveLoaderVersion('neoForged', runtime.neoForged, runtime.minecraft, source);
-    await installNeoForged('neoforge', version, target, { ...options, java: javaPath });
+    await installNeoForged(neoForgeProjectFor(runtime.minecraft), version, target, { ...options, java: javaPath });
     resolvedRuntime.neoForged = version;
   }
 
@@ -1094,7 +1098,7 @@ function compareVersionDesc(a: string, b: string): number {
  * - 1.20.1 及更早 → `net.neoforged:forge`，版本形如 47.x.x
  * - 1.20.2+ → `net.neoforged:neoforge`，版本形如 `<minor>.<patch>.x`（1.20.4 → 20.4.x）
  */
-function neoForgeArtifactFor(mcVersion: string): { artifact: string; prefix: string } | null {
+function neoForgeArtifactFor(mcVersion: string): { artifact: string; prefixes: string[] } | null {
   const match = /^1\.(\d+)(?:\.(\d+))?$/.exec(mcVersion.trim());
   if (!match) return null;
 
@@ -1102,9 +1106,15 @@ function neoForgeArtifactFor(mcVersion: string): { artifact: string; prefix: str
   const patch = Number(match[2] ?? 0);
 
   if (minor < 20 || (minor === 20 && patch <= 1)) {
-    return { artifact: 'net/neoforged/forge', prefix: '47.' };
+    // 1.20.1 的版本号带 MC 前缀（1.20.1-47.1.x），两种写法都认
+    return { artifact: 'net/neoforged/forge', prefixes: ['47.', '1.20.1-47.'] };
   }
-  return { artifact: 'net/neoforged/neoforge', prefix: `${minor}.${patch}.` };
+  return { artifact: 'net/neoforged/neoforge', prefixes: [`${minor}.${patch}.`] };
+}
+
+/** 安装器要的 NeoForge 项目名：1.20.1 及更早是 `forge`，之后是 `neoforge` */
+export function neoForgeProjectFor(mcVersion: string): 'forge' | 'neoforge' {
+  return neoForgeArtifactFor(mcVersion)?.artifact.endsWith('/forge') ? 'forge' : 'neoforge';
 }
 
 /**
@@ -1122,7 +1132,9 @@ export async function getNeoForgeVersionList(mcVersion?: string): Promise<string
   if (!target) return [];
 
   const all = await fetchMavenVersions(target.artifact);
-  return all.filter((version) => version.startsWith(target.prefix)).sort(compareVersionDesc);
+  return all
+    .filter((version) => target.prefixes.some((prefix) => version.startsWith(prefix)))
+    .sort((a, b) => compareVersionDesc(a.replace(/^1\.20\.1-/, ''), b.replace(/^1\.20\.1-/, '')));
 }
 
 // ==================== 加载器目录（安装表单元数据） ====================
