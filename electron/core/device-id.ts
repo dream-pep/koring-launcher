@@ -180,8 +180,21 @@ async function probeSources(): Promise<ProbeResult> {
 /** 本次启动的探测结果（会话内不变） */
 let probePromise: Promise<ProbeResult> | null = null;
 
+/** 是否拿到了任何一种设备标识 */
+function hasIdentity({ board, disk, bios, machine }: ProbeResult): boolean {
+  return Boolean(board.trim() || disk.trim() || bios.trim() || machine.trim());
+}
+
 function startProbe(): Promise<ProbeResult> {
-  if (!probePromise) probePromise = probeSources();
+  if (!probePromise) {
+    const pending = probeSources();
+    probePromise = pending;
+    // 一个标识都没拿到（PowerShell 超时/报错等）不缓存：下次调用重新探测，
+    // 否则一次失败会让整个会话都是空结果，OOBE 的「重试」永远无效
+    void pending.then((result) => {
+      if (probePromise === pending && !hasIdentity(result)) probePromise = null;
+    });
+  }
   return probePromise;
 }
 
@@ -222,9 +235,16 @@ function computeIdentity({ board, disk, bios, machine }: ProbeResult): DeviceIde
   return seed ? { deviceId: compute(seed), source } : { deviceId: null, source: 'none' };
 }
 
-/** 获取设备唯一标识（进程内缓存，会话内不变） */
+/** 获取设备唯一标识（成功后进程内缓存，会话内不变） */
 export function getDeviceId(): Promise<DeviceIdentity> {
-  if (!identityPromise) identityPromise = startProbe().then(computeIdentity);
+  if (!identityPromise) {
+    const pending = startProbe().then(computeIdentity);
+    identityPromise = pending;
+    // 同上：算不出标识时不缓存，留给下一次调用重新探测
+    void pending.then((identity) => {
+      if (identityPromise === pending && !identity.deviceId) identityPromise = null;
+    });
+  }
   return identityPromise;
 }
 
