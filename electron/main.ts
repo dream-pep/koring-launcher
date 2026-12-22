@@ -33,6 +33,7 @@ import { updateService } from './updater';
 import { saveConfig, configExists, getConfig, flushConfig, configPath } from './config';
 import { findCachedBackgroundRaw, optimizeBackgroundFile, recoverBackgroundFromDataUrl, screenMaxEdge } from './core/background-image';
 import { registerResourceSchemePrivileges, registerResourceProtocol } from './resource-protocol';
+import { installNavigationGuards } from './security';
 import {
   DEEP_LINK_PROTOCOL,
   findDeepLink,
@@ -69,6 +70,7 @@ app.commandLine.appendSwitch('enable-zero-copy');
 
 // 自定义资源协议（koring-res://）特权注册：必须在 app ready 之前完成
 registerResourceSchemePrivileges();
+installNavigationGuards(isDev);
 
 // ---------- koring:// 深链协议 ----------
 // 单实例锁：浏览器唤醒启动器时会再起一个进程，它必须把 argv 里的深链转交给已有实例后立刻退出
