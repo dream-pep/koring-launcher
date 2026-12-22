@@ -3,9 +3,46 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import pkg from "./package.json";
+import type { Plugin } from "vite";
+
+/**
+ * 打包产物的内容安全策略（CSP），注入到 index / splash / crash 三个页面。
+ * 只在 build 时加：开发模式下 Vite 热更新要用内联脚本和 ws://localhost，加了会把开发模式挡掉。
+ * - 脚本只能来自自身文件；样式允许内联（组件库和动画会写内联 style）；
+ * - 图片、视频可来自自身、data/blob、koring-res:// 和外部网络图片（模组图标、新闻图等）；
+ * - 不允许内嵌页面、插件对象和表单提交。
+ */
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https: http: koring-res:",
+  "media-src 'self' data: blob: https: koring-res:",
+  "font-src 'self' data:",
+  "connect-src 'self' data: blob: https: koring-res:",
+  "worker-src 'self' blob:",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join("; ");
+
+function contentSecurityPolicy(): Plugin {
+  return {
+    name: "koring-csp",
+    apply: "build",
+    transformIndexHtml: () => [
+      {
+        tag: "meta",
+        attrs: { "http-equiv": "Content-Security-Policy", content: CONTENT_SECURITY_POLICY },
+        injectTo: "head-prepend",
+      },
+    ],
+  };
+}
 
 export default defineConfig(async () => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), contentSecurityPolicy()],
   resolve: {
     alias: {
       "@shared": path.resolve(__dirname, "./electron/shared"),
