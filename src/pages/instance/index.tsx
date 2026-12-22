@@ -204,8 +204,8 @@ export function InstancePage() {
     if (!renaming) return;
     const name = renaming.value.trim();
     const nextAliases = { ...(dirAliases || {}) };
-    if (name) nextAliases[renaming.folder] = name;
-    else delete nextAliases[renaming.folder];
+    // 主进程按深合并保存配置，删掉的键会被旧值补回，所以清空要写空字符串
+    nextAliases[renaming.folder] = name;
     setGame({ dirAliases: nextAliases });
     setRenaming(null);
     toast.success(name ? `已重命名为「${name}」` : "已恢复默认显示名");
@@ -215,8 +215,7 @@ export function InstancePage() {
   const handleDeleteFolder = useCallback(() => {
     if (!deleting) return;
     const folder = deleting;
-    const nextAliases = { ...(dirAliases || {}) };
-    delete nextAliases[folder];
+    const nextAliases = { ...(dirAliases || {}), [folder]: "" };
     setGame({
       gameDirs: (gameDirs || []).filter((dir) => dir !== folder),
       gameDirOrder: (gameDirOrder || []).filter((dir) => dir !== folder),
