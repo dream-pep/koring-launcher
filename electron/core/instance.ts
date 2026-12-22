@@ -403,7 +403,31 @@ export function createInstance(
   if (exists(instancePath)) {
     throw new Error(`已存在同名实例：${name}`);
   }
+  writeNewInstance(instancePath, name, runtime, options);
+  return getInstanceInfo(name, gamePath);
+}
 
+/** 建实例子目录并写 instance.json（调用方负责名字校验与「目标不存在」检查；目录可以已经存在） */
+function writeNewInstance(
+  instancePath: string,
+  name: string,
+  runtime: InstanceRuntime,
+  options?: Partial<
+    Pick<
+      InstanceConfig,
+      | 'author'
+      | 'description'
+      | 'java'
+      | 'minMemory'
+      | 'maxMemory'
+      | 'vmOptions'
+      | 'mcOptions'
+      | 'launchVersion'
+      | 'resourcePath'
+      | 'importMode'
+    >
+  >
+): void {
   fs.mkdirSync(instancePath, { recursive: true });
   for (const dir of INSTANCE_SUBDIRS) {
     fs.mkdirSync(path.join(instancePath, dir), { recursive: true });
@@ -429,8 +453,6 @@ export function createInstance(
     playtime: 0,
   };
   fs.writeFileSync(getInstanceConfigPath(instancePath), JSON.stringify(config, null, 2), 'utf-8');
-
-  return getInstanceInfo(name, gamePath);
 }
 
 export function listInstances(gamePath: string): InstanceInfo[] {
@@ -1222,38 +1244,63 @@ export async function importExistingInstance(
   }
 
   const mode: ImportMode = options?.mode ?? 'reference';
+  assertValidInstanceName(name);
   const instancePath = path.join(gamePath, 'instances', name);
   if (exists(instancePath)) {
     throw new Error(`Instance already exists: ${name}`);
   }
 
-  let resourcePath: string | undefined = sourceGamePath;
-  if (mode === 'copy') {
-    const targetVersionsDir = path.join(instancePath, 'versions');
-    fs.mkdirSync(targetVersionsDir, { recursive: true });
-    for (const id of chain.chain) {
-      copyVersionDir(sourceVersionsDir, targetVersionsDir, id);
+  // copy 模式要先把版本复制进实例目录，所以不能走 createInstance（它要求目录不存在）；
+  // 中途任何一步失败都清掉本次新建的目录，避免留下列表里看不见、又占着名字的残目录
+  try {
+    let resourcePath: string | undefined = sourceGamePath;
+    if (mode === 'copy') {
+      const targetVersionsDir = path.join(instancePath, 'versions');
+      fs.mkdirSync(targetVersionsDir, { recursive: true });
+      for (const id of chain.chain) {
+        copyVersionDir(sourceVersionsDir, targetVersionsDir, id);
+      }
+
+      const linkedLibraries = linkDirectory(
+        path.join(sourceGamePath, 'libraries'),
+        path.join(instancePath, 'libraries')
+      );
+      const linkedAssets = linkDirectory(path.join(sourceGamePath, 'assets'), path.join(instancePath, 'assets'));
+      resourcePath = linkedLibraries && linkedAssets ? undefined : sourceGamePath;
     }
 
-    const linkedLibraries = linkDirectory(
-      path.join(sourceGamePath, 'libraries'),
-      path.join(instancePath, 'libraries')
-    );
-    const linkedAssets = linkDirectory(path.join(sourceGamePath, 'assets'), path.join(instancePath, 'assets'));
-    resourcePath = linkedLibraries && linkedAssets ? undefined : sourceGamePath;
+    writeNewInstance(instancePath, name, runtime, {
+      description: options?.description ?? `从 ${sourceGamePath} 导入的 ${versionId}`,
+      java: options?.java,
+      minMemory: options?.minMemory,
+      maxMemory: options?.maxMemory,
+      launchVersion: versionId,
+      resourcePath,
+      importMode: mode,
+    });
+  } catch (e) {
+    removeHalfImportedInstance(instancePath);
+    throw e;
   }
 
-  createInstance(name, gamePath, runtime, {
-    description: options?.description ?? `从 ${sourceGamePath} 导入的 ${versionId}`,
-    java: options?.java,
-    minMemory: options?.minMemory,
-    maxMemory: options?.maxMemory,
-    launchVersion: versionId,
-    resourcePath,
-    importMode: mode,
-  });
-
   return getInstanceInfo(name, gamePath);
+}
+
+/** 清掉导入失败的实例目录；libraries / assets 可能是指向源目录的链接，先断开链接，绝不跟随进源目录 */
+function removeHalfImportedInstance(instancePath: string): void {
+  for (const dir of ['libraries', 'assets']) {
+    const target = path.join(instancePath, dir);
+    try {
+      if (fs.lstatSync(target).isSymbolicLink()) fs.unlinkSync(target);
+    } catch {
+      // 不存在或已删
+    }
+  }
+  try {
+    fs.rmSync(instancePath, { recursive: true, force: true });
+  } catch {
+    // 清理失败不掩盖原始错误
+  }
 }
 
 // ==================== 实例图标 ====================

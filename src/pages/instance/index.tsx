@@ -163,11 +163,10 @@ export function InstancePage() {
       }
 
       // 导入成功就切到这个目录，让用户直接看到刚导入的实例（不成功就保持原选中项）
+      // gameDir 本身不在 gameDirs 里：切换时要把原来的当前目录放回列表，否则它会从侧边栏消失
       if (ok > 0 && target !== mainDir) {
-        setGame({
-          gameDir: target,
-          gameDirs: (gameDirs || []).concat(target).filter((dir) => dir !== target),
-        });
+        const all = Array.from(new Set([mainDir, ...(gameDirs || []), target]));
+        setGame({ gameDir: target, gameDirs: all.filter((dir) => dir !== target) });
       }
 
       setReloadKey((value) => value + 1);
