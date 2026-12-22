@@ -14,7 +14,7 @@ import { registerBackgroundHandlers } from './handlers/background';
 import { registerTaskHandlers } from './handlers/task';
 import { registerSystemHandlers } from './handlers/system';
 import { registerWindowHandlers } from './handlers/window';
-import { registerCrashHandlers, setupCrashListeners } from './handlers/crash-monitor';
+import { registerCrashHandlers, reportCrash, setupCrashListeners } from './handlers/crash-monitor';
 import { registerKoringAuthHandlers } from './handlers/koring-auth';
 import { registerLauncherApiHandlers } from './handlers/launcher-api';
 import { startupCheck, startDeviceHeartbeat, stopDeviceHeartbeat } from './core/launcher-api';
@@ -386,6 +386,14 @@ app.whenReady().then(() => {
   let mainReady = false;
   let splashMinTimeDone = false;
 
+  const closeSplash = () => {
+    if (win.splashWindow && !win.splashWindow.isDestroyed()) {
+      win.splashWindow.close();
+      win.splashWindow = null;
+      log.info('Splash 窗口已关闭');
+    }
+  };
+
   const tryTransition = () => {
     if (mainReady && splashMinTimeDone) {
       if (win.mainWindow && !win.mainWindow.isDestroyed()) {
@@ -393,11 +401,7 @@ app.whenReady().then(() => {
         win.mainWindow.focus();
         log.info('主窗口已显示，切换完成');
       }
-      if (win.splashWindow && !win.splashWindow.isDestroyed()) {
-        win.splashWindow.close();
-        win.splashWindow = null;
-        log.info('Splash 窗口已关闭');
-      }
+      closeSplash();
     }
   };
 
@@ -405,6 +409,27 @@ app.whenReady().then(() => {
     mainReady = true;
     tryTransition();
   });
+
+  // 主界面加载失败 / 渲染进程崩溃时 ready-to-show 不会来：先关掉置顶的 splash，
+  // 崩溃窗口由 setupCrashListeners 弹出
+  win.mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, _url, isMainFrame) => {
+    if (isMainFrame && errorCode !== -3 && !mainReady) closeSplash();
+  });
+  win.mainWindow.webContents.on('render-process-gone', () => {
+    if (!mainReady) closeSplash();
+  });
+
+  // 兜底：60 秒还没准备好（卡在加载中），关掉 splash 并弹崩溃窗口给出重启 / 退出的出口
+  setTimeout(() => {
+    if (mainReady || !win.splashWindow || win.splashWindow.isDestroyed()) return;
+    log.warn('[startup] 主窗口 60 秒内没有准备好，关闭 splash');
+    closeSplash();
+    reportCrash({
+      timestamp: new Date().toISOString(),
+      type: 'load-failed',
+      message: '主界面 60 秒内没有加载完成',
+    });
+  }, 60_000);
 
   // Setup crash listeners on main window
   setupCrashListeners(win.mainWindow);

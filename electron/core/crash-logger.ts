@@ -15,7 +15,7 @@ function logPath(): string {
 
 export interface CrashEntry {
   timestamp: string;
-  type: 'renderer-gone' | 'unresponsive' | 'uncaught-exception' | 'unhandled-rejection' | 'child-process-gone' | 'test';
+  type: 'renderer-gone' | 'load-failed' | 'unresponsive' | 'uncaught-exception' | 'unhandled-rejection' | 'child-process-gone' | 'test';
   message: string;
   stack?: string;
   details?: Record<string, unknown>;
