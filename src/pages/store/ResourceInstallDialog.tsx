@@ -25,6 +25,8 @@ interface ResourceInstallDialogProps {
   onModpackContinue?: (draft: ModpackDraft) => void;
 }
 
+const NO_VERSIONS: ModVersionResult[] = [];
+
 const TYPE_LABEL: Record<ModProjectType, string> = {
   mod: "Mod",
   resourcepack: "资源包",
@@ -40,7 +42,7 @@ export function ResourceInstallDialog({
   onClose,
   onModpackContinue,
 }: ResourceInstallDialogProps) {
-  const { modVersions, getVersions, loading, error, clearError } = useModsStore();
+  const { modVersions: storeVersions, versionsProjectId, getVersions, loading, error, clearError } = useModsStore();
   const { instances, fetchInstances, loading: instancesLoading, error: instancesError } =
     useInstanceStore();
   const gameDir = useConfigStore((s) => s.config.game.gameDir);
@@ -52,6 +54,8 @@ export function ResourceInstallDialog({
     if (project) setDisplayProject(project);
   }, [project]);
   const activeProject = project ?? displayProject;
+  // 只用属于当前项目的版本列表：快速关掉 A 再打开 B 时，A 的列表不能被当成 B 的
+  const modVersions = versionsProjectId === activeProject?.id ? storeVersions : NO_VERSIONS;
 
   const [selectedVersion, setSelectedVersion] = useState<ModVersionResult | null>(null);
   const [selectedInstance, setSelectedInstance] = useState("");
@@ -73,7 +77,8 @@ export function ResourceInstallDialog({
   }, [instances, selectedInstance]);
 
   useEffect(() => {
-    if (!selectedVersion && modVersions.length > 0) setSelectedVersion(modVersions[0]);
+    if (modVersions.length === 0) return;
+    if (!selectedVersion || !modVersions.includes(selectedVersion)) setSelectedVersion(modVersions[0]);
   }, [modVersions, selectedVersion]);
 
   const visibleVersions = useMemo(() => {
@@ -88,7 +93,7 @@ export function ResourceInstallDialog({
   if (!activeProject) return null;
 
   const handleInstall = () => {
-    if (!selectedVersion) {
+    if (!selectedVersion || !modVersions.includes(selectedVersion)) {
       toast.warning("请先选择一个版本");
       return;
     }
