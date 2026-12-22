@@ -23,7 +23,7 @@ import { createLogger } from './logger';
 import { getEnv, getEnvBase } from './env';
 import { verifySignedApiResponse } from './api-signing';
 import { getDeviceType, getOsInfo, getSmbiosUuid, type SmbiosUuidSource } from './device-id';
-import { readKoringAuth, refreshAccessToken, saveKoringAuth } from './koring-auth';
+import { readKoringAuth, refreshAndSaveKoringAuth } from './koring-auth';
 import { KORING_DEVICE_REQUIRED_MESSAGE, isKoringDeviceServiceEnabled } from './koring-device';
 import { getConfig } from '../config';
 import { compareVersionTags } from '../updater';
@@ -761,8 +761,7 @@ async function withKoringToken<T>(call: (token: string) => Promise<T>): Promise<
     if (!(e instanceof LauncherApiError) || e.httpStatus !== 401) throw e;
     const refreshToken = readKoringAuth()?.refresh_token?.trim() ?? '';
     if (!refreshToken) throw e;
-    const refreshed = await refreshAccessToken(refreshToken);
-    saveKoringAuth(refreshed);
+    const refreshed = await refreshAndSaveKoringAuth(refreshToken);
     token = refreshed.access_token;
     return call(token);
   }
