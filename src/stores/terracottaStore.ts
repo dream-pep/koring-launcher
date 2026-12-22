@@ -97,6 +97,11 @@ interface TerracottaState {
    * 返回取消订阅函数，供页面 useEffect 清理。
    */
   init: () => () => void;
+  /**
+   * 只订阅主进程广播的状态事件，不主动查询。
+   * 查询状态会按需拉起联机服务，所以全局（布局层）只能用这个，不能用 init。
+   */
+  listen: () => () => void;
   refresh: () => Promise<void>;
   install: (force?: boolean) => Promise<void>;
   start: (player?: string) => Promise<void>;
@@ -138,11 +143,14 @@ export const useTerracottaStore = create<TerracottaState>((set, get) => {
     pending: EMPTY_PENDING,
     error: "",
 
-    init: () => {
-      const unsubscribeStatus = onTerracottaStatus((status) => {
+    listen: () =>
+      onTerracottaStatus((status) => {
         if (!status || !status.snapshot) return;
         set((state) => ({ status: withStableProfiles(state.status, status), loaded: true }));
-      });
+      }),
+
+    init: () => {
+      const unsubscribeStatus = get().listen();
       const unsubscribeProgress = onTerracottaInstallProgress((progress) => {
         if (!progress) return;
         set((state) => ({ status: { ...state.status, install: progress } }));

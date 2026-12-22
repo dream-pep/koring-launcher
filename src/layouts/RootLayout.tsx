@@ -47,6 +47,9 @@ export function RootLayout({
 
   // 陶瓦联机：房主态下有人加入时全局提示（不依赖当前停留在哪个页面——房主通常在游戏里）
   // 只订阅「成员数组 + 房主态」两个稳定值，避免 500ms 轮询把整个布局一起重渲染
+  // 状态事件要在布局层就订阅，否则离开联机页后收不到成员变化，提示不会出现
+  const listenTerracotta = useTerracottaStore((s) => s.listen);
+  useEffect(() => listenTerracotta(), [listenTerracotta]);
   const terracottaProfiles = useTerracottaStore((s) => s.status.snapshot.profiles);
   const terracottaHosting = useTerracottaStore((s) => s.status.snapshot.state === "host-ok");
   useJoinNotice(terracottaProfiles, terracottaHosting);
