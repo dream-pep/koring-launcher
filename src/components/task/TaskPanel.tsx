@@ -31,7 +31,6 @@ import {
   Pin,
   ArrowDown,
   Loader2,
-  CheckCircle2,
   AlertCircle,
   AlertTriangle,
   Ban,
@@ -63,9 +62,10 @@ import {
 import { runNotificationAction } from "@/lib/notification-actions";
 import { formatNotificationTime } from "@/lib/format-notification-time";
 import {
-  LiquidProgressIcon,
-  type LiquidTone,
-} from "@/components/notifications/liquid-icon";
+  ProgressRing,
+  StaticStatusIcon,
+  type ProgressTone,
+} from "@/components/notifications/progress-ring";
 import { refreshNotifications } from "@/lib/refresh-notifications";
 import { useRouteStore } from "@/stores/routeStore";
 import { useA11yStore } from "@/stores/a11yStore";
@@ -419,9 +419,20 @@ function SwipeRow({
                   "h-full cursor-pointer flex-col gap-0.5 rounded-[14px] px-0 text-[11px]",
                   SWIPE_TONE_CLASS[action.tone],
                 )}
-                style={{
-                  width: SWIPE_ACTION_WIDTH + (isLast ? stretch : 0),
-                }}
+                style={
+                  action.tone === "danger"
+                    ? {
+                        // 红色磨砂饱和度高，视觉上比中性块大一圈：在 54px
+                        // 槽位内四边内缩 2px（宽 50px、上下各留 2px），
+                        // 与已读块视觉等大；可点区域仍约 50px 宽。
+                        width: SWIPE_ACTION_WIDTH - 4 + (isLast ? stretch : 0),
+                        margin: "2px",
+                        height: "calc(100% - 4px)",
+                      }
+                    : {
+                        width: SWIPE_ACTION_WIDTH + (isLast ? stretch : 0),
+                      }
+                }
               >
                 <Icon className="size-3.5 shrink-0" />
                 <span className="whitespace-nowrap">{action.label}</span>
@@ -542,7 +553,7 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
               media={notice.icon}
               category={notice.category}
               className="h-7 w-7 shrink-0 rounded-lg"
-              progressPercent={notice.isProgress ? notice.progressPercent : undefined}
+              progressPercent={notice.isProgress ? notice.progressPercent ?? null : undefined}
             />
           ) : null}
           <div className="min-w-0 flex-1">
@@ -625,7 +636,7 @@ const TASK_STATUS_LABELS: Record<Task["status"], string> = {
   interrupted: "已中断",
 };
 
-function taskIcon(task: Task): { Icon: typeof Check; tone: LiquidTone } {
+function taskIcon(task: Task): { Icon: typeof Check; tone: ProgressTone } {
   switch (task.status) {
     case "completed":
       return { Icon: Check, tone: "emerald" };
@@ -788,14 +799,18 @@ function TaskNoticeRow({ task }: { task: Task }) {
     >
     <div className="notice-surface overflow-hidden rounded-[14px] px-3.5 py-2.5">
       <div className="flex items-start gap-2">
-        {/* 图标固定不动；进行中/已暂停且有确定进度时液体随进度涨上来 */}
-        <LiquidProgressIcon
-          Icon={Icon}
-          tone={iconTone}
-          percent={isRunning || isPaused ? progressPct : undefined}
-          className="h-7 w-7 rounded-lg"
-          iconClassName="h-4 w-4"
-        />
+        {/* 带进度的任务不放 logo 图标，直接圆圈加载进度（与更新卡一致）；
+            已结束任务保持静态状态图标 */}
+        {isFinished ? (
+          <StaticStatusIcon Icon={Icon} tone={iconTone} className="h-7 w-7 rounded-lg" />
+        ) : (
+          <ProgressRing
+            percent={progressPct}
+            tone={isPaused ? "amber" : isPending ? "muted" : "primary"}
+            centerIcon={isPaused ? Pause : undefined}
+            className="h-7 w-7"
+          />
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
@@ -898,13 +913,12 @@ function UpdateDownloadRow() {
   return (
     <div className="notice-surface rounded-[14px] px-3.5 py-2.5">
       <div className="flex items-start gap-2">
-        {/* 图标固定不动，液体随下载进度涨满；下载完成为满格绿色 */}
-        <LiquidProgressIcon
-          Icon={installed ? CheckCircle2 : RefreshCw}
-          tone={installed ? "emerald" : "primary"}
+        {/* 圆圈加载进度：弧随下载百分比走；下载完成满圈绿色打勾 */}
+        <ProgressRing
           percent={percent}
-          className="h-7 w-7 rounded-lg"
-          iconClassName="h-4 w-4"
+          tone={installed ? "emerald" : "primary"}
+          centerIcon={installed ? Check : undefined}
+          className="h-7 w-7"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-medium text-foreground">

@@ -17,7 +17,7 @@ import type {
   NotificationMediaRef,
 } from "@/api/launcher-api";
 import { resolveRemoteImage } from "@/api/image";
-import { LiquidProgressIcon, type LiquidTone } from "./liquid-icon";
+import { ProgressRing } from "./progress-ring";
 
 /**
  * 通知 v2 的 preset 目录（与 koring-account/lib/validations 中的 id 保持一致）。
@@ -130,46 +130,39 @@ export function useProxiedImage(source: string | null | undefined, maxEdge: numb
 
 /**
  * 图标：preset 用内置 lucide 图标；URL 走图片代理。
- * 带确定进度（progressPercent）时图标固定不动，容器内液体随进度涨上来。
+ * 带进度（progressPercent 传了值，null = 无确定进度）时不放 logo 图标，
+ * 直接显示圆圈加载进度（环形弧 + 中心百分比），与更新下载卡一致。
  */
 export function NotificationIconView({
   media,
   category,
   className,
   progressPercent,
-  liquidTone = "primary",
+  centerClassName = "text-[10px]",
 }: {
   media: NotificationMediaRef | null;
   category: NotificationCategory;
   className?: string;
   progressPercent?: number | null;
-  liquidTone?: LiquidTone;
+  /** 圆圈进度中心百分比字号（随图标尺寸放大时传入） */
+  centerClassName?: string;
 }) {
   const url = useProxiedImage(media?.type === "url" ? media.value : null, 128);
   const Icon = presetIconOf(media, category);
-  const percent = typeof progressPercent === "number" ? progressPercent : undefined;
+  if (progressPercent !== undefined) {
+    return (
+      <ProgressRing
+        percent={typeof progressPercent === "number" ? progressPercent : undefined}
+        className={className ?? "h-9 w-9"}
+        centerClassName={centerClassName}
+      />
+    );
+  }
   if (media?.type === "url" && url) {
     return (
       <span className={`relative block overflow-hidden ${className ?? "h-9 w-9 rounded-lg"}`}>
         <img src={url} alt="" className="h-full w-full object-cover" />
-        {percent !== undefined ? (
-          <span
-            className="absolute inset-x-0 bottom-0 bg-primary/45 transition-[height] duration-500 ease-out"
-            style={{ height: `${Math.max(0, Math.min(100, percent))}%` }}
-          />
-        ) : null}
       </span>
-    );
-  }
-  if (percent !== undefined) {
-    return (
-      <LiquidProgressIcon
-        Icon={Icon}
-        percent={percent}
-        tone={liquidTone}
-        className={className ?? "h-9 w-9 rounded-lg"}
-        iconClassName="h-[55%] w-[55%]"
-      />
     );
   }
   return (
