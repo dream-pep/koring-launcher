@@ -14,13 +14,23 @@ import { AnimatePresence, MotionConfig, m } from "motion/react";
 import {
   Inbox,
   Trash2,
-  ChevronDown,
   ExternalLink,
   Pin,
   ArrowDown,
   Loader2,
   CheckCircle2,
-  ChevronRight,
+  AlertCircle,
+  AlertTriangle,
+  Ban,
+  Check,
+  Clock,
+  Download,
+  Package,
+  Pause,
+  RefreshCw,
+  Rocket,
+  Sparkles,
+  UserRound,
 } from "lucide-react";
 import { useTaskStore } from "@/stores/taskStore";
 import { useTaskPanelStore } from "@/stores/taskPanelStore";
@@ -31,7 +41,6 @@ import {
   type NotificationRecord,
 } from "@/stores/notificationStore";
 import {
-  NOTIFICATION_CATEGORY_LABELS,
   NotificationBannerView,
   NotificationIconView,
 } from "@/components/notifications/presets";
@@ -43,7 +52,6 @@ import { useConfigStore } from "@/stores/configStore";
 import { useConfirmDialogStore } from "@/stores/confirmDialogStore";
 import { Button } from "@/components/ui/button";
 import { FadeText } from "@/components/ui/fade-text";
-import { TaskCard } from "./TaskCard";
 import type { Task } from "@/types/task";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
@@ -70,49 +78,12 @@ const exitTransition = { duration: 0.16, ease: EASE_IN };
 // 分区/空态整体进出场
 const blockTransition = { duration: 0.22, ease: EASE_OUT };
 
-/** 面板里的分区（进行中 / 已暂停 / 通知 …）共用的进出场与布局动画 */
-const SECTION_MOTION = {
-  layout: "position" as const,
-  initial: { opacity: 0, y: 12 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -8, transition: exitTransition },
-  transition: blockTransition,
-  className: "flex flex-col gap-2.5",
-};
 
 // 通知中心下拉刷新
 const PULL_REFRESH_THRESHOLD = 56;
 const PULL_REFRESH_MAX = 96;
 const PULL_REFRESH_HOLD = 52;
 
-// 分区标题（右侧可带数量徽标）
-function SectionHeader({
-  title,
-  tone = "muted",
-  count,
-}: {
-  title: string;
-  tone?: "muted" | "amber";
-  count?: number;
-}) {
-  return (
-    <div className="flex items-center gap-1.5">
-      <h3
-        className={clsx(
-          "text-[11px] font-semibold uppercase tracking-wider",
-          tone === "amber" ? "text-amber-500/70" : "text-foreground/30",
-        )}
-      >
-        {title}
-      </h3>
-      {count !== undefined && count > 0 && (
-        <span className="rounded-full bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground/50">
-          {count}
-        </span>
-      )}
-    </div>
-  );
-}
 
 /**
  * 列表项进出场包装：
@@ -135,7 +106,7 @@ function AnimatedItem({ children, index = 0 }: { children: ReactNode; index?: nu
 }
 
 /**
- * 任务行：memo 后只有自身任务对象换了引用才重渲染。
+ * 任务行（与通知同款卡片样式）：memo 后只有自身任务对象换了引用才重渲染。
  * 进度推送时只有那一个任务变化，其余行（以及它们 layout 动画的布局测量）全部跳过。
  * layoutKey 汇总了会改变行高/排列的字段：它一变，所有行照旧一起重渲染，
  * 保证补位时剩余条目仍能做 position 平滑动画。
@@ -151,7 +122,7 @@ const TaskItem = memo(function TaskItem({
 }) {
   return (
     <AnimatedItem index={index}>
-      <TaskCard task={task} surface="glass" />
+      <TaskNoticeRow task={task} />
     </AnimatedItem>
   );
 });
@@ -343,13 +314,12 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
               <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
                 {notice.title}
               </p>
+              {!notice.read ? (
+                <span className="shrink-0 text-[10px] text-primary/70">未读</span>
+              ) : null}
               <span className="shrink-0 text-[10px] text-muted-foreground/40">
                 {new Date(notice.notifiedAt).toLocaleDateString("zh-CN")}
               </span>
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground/60">
-              <span>{NOTIFICATION_CATEGORY_LABELS[notice.category]}</span>
-              {!notice.read ? <span className="text-primary/70">未读</span> : null}
             </div>
             {displayedText ? (
               <div
@@ -404,104 +374,286 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
   );
 }
 
-/** 圆形进度条（更新下载） */
-function CircularProgress({ percent }: { percent: number }) {
-  const size = 36;
-  const strokeWidth = 3;
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const clamped = Math.max(0, Math.min(100, percent));
+/** 任务状态文案（摘要行文字表达，不再用徽标） */
+const TASK_STATUS_LABELS: Record<Task["status"], string> = {
+  pending: "等待中",
+  running: "运行中",
+  paused: "已暂停",
+  completed: "已完成",
+  failed: "失败",
+  cancelled: "已取消",
+  interrupted: "已中断",
+};
+
+function taskIcon(task: Task): { Icon: typeof Check; className: string } {
+  switch (task.status) {
+    case "completed":
+      return { Icon: Check, className: "bg-emerald-500/15 text-emerald-500" };
+    case "failed":
+      return { Icon: AlertCircle, className: "bg-red-500/15 text-red-500" };
+    case "cancelled":
+      return { Icon: Ban, className: "bg-muted/60 text-muted-foreground" };
+    case "interrupted":
+      return { Icon: AlertTriangle, className: "bg-amber-500/15 text-amber-500" };
+    case "paused":
+      return { Icon: Pause, className: "bg-amber-500/15 text-amber-500" };
+    case "pending":
+      return { Icon: Clock, className: "bg-muted/60 text-muted-foreground" };
+    default:
+      break;
+  }
+  const byType: Record<Task["type"], typeof Check> = {
+    install: Package,
+    download: Download,
+    update: RefreshCw,
+    launch: Rocket,
+    auth: UserRound,
+    sync: RefreshCw,
+    custom: Sparkles,
+  };
+  return { Icon: byType[task.type] ?? Sparkles, className: "bg-primary/10 text-primary" };
+}
+
+function formatLogTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+/**
+ * 任务卡片（通知中心内）：与通知卡同一套样式——notice-surface、左侧图标、
+ * 标题 + 日期、摘要/状态行、真实进度条、文字动作按钮。
+ * 状态用摘要行文字 + 图标颜色表达，不再堆状态/xmcl 徽标。
+ * 功能与原 TaskCard 一致：暂停/继续/取消/重试/移除、日志展开
+ * （alwaysShowInstallDetails 配置照常生效）。
+ */
+function TaskNoticeRow({ task }: { task: Task }) {
+  const alwaysShowDetails = useConfigStore(
+    (s) => s.config.advanced.alwaysShowInstallDetails === true,
+  );
+  const [expanded, setExpanded] = useState(alwaysShowDetails);
+  useEffect(() => {
+    if (alwaysShowDetails) setExpanded(true);
+  }, [alwaysShowDetails]);
+  const cancelTask = useTaskStore((s) => s.cancelTask);
+  const pauseTask = useTaskStore((s) => s.pauseTask);
+  const resumeTask = useTaskStore((s) => s.resumeTask);
+  const removeTask = useTaskStore((s) => s.removeTask);
+  const retryTask = useTaskStore((s) => s.retryTask);
+  const hasExecutor = useTaskStore(
+    (s) => s.localExecutors.has(task.id) || Boolean(task.executorName),
+  );
+
+  const isRunning = task.status === "running";
+  const isPending = task.status === "pending";
+  const isPaused = task.status === "paused";
+  const isFinished =
+    task.status === "completed" ||
+    task.status === "failed" ||
+    task.status === "cancelled" ||
+    task.status === "interrupted";
+  const canCancel = isRunning || isPending || isPaused;
+  const canRetry = (task.status === "failed" || task.status === "interrupted") && hasExecutor;
+  const hasLogs = task.logs.length > 0;
+  const progressPct =
+    task.progress && task.progress.total > 0
+      ? Math.max(0, Math.min(100, (task.progress.current / task.progress.total) * 100))
+      : undefined;
+  const { Icon, className: iconClassName } = taskIcon(task);
+  const time = task.finishedAt ?? task.startedAt ?? task.createdAt;
+
+  const summaryParts = [
+    TASK_STATUS_LABELS[task.status],
+    task.description,
+    (isRunning || isPending || isPaused) && task.progress?.stage
+      ? task.progress.stage
+      : undefined,
+    (isRunning || isPending || isPaused) && task.progress && task.progress.total > 0
+      ? `${task.progress.current}/${task.progress.total}`
+      : undefined,
+  ].filter(Boolean);
+
+  const actions: Array<{ label: string; onClick: () => void; danger?: boolean }> = [];
+  if (isRunning && task.pauseSupported !== false)
+    actions.push({ label: "暂停", onClick: () => pauseTask(task.id) });
+  if (isPaused) actions.push({ label: "继续", onClick: () => resumeTask(task.id) });
+  if (canRetry) actions.push({ label: "重试", onClick: () => retryTask(task.id) });
+  if (canCancel)
+    actions.push({ label: "取消", onClick: () => cancelTask(task.id), danger: true });
+  if (isFinished) actions.push({ label: "移除", onClick: () => removeTask(task.id) });
+  if (hasLogs)
+    actions.push({
+      label: expanded ? "收起日志" : "查看日志",
+      onClick: () => setExpanded((v) => !v),
+    });
 
   return (
-    <div className="relative h-9 w-9 shrink-0">
-      <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90 text-primary">
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={strokeWidth}
-          className="opacity-15"
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - clamped / 100)}
-          className="transition-[stroke-dashoffset] duration-300 ease-out"
-        />
-      </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-[9px] font-semibold tabular-nums text-foreground/70">
-        {Math.round(clamped)}
-      </span>
+    <div className="notice-surface overflow-hidden rounded-[14px] px-3.5 py-2.5">
+      <div className="flex items-start gap-2">
+        <span
+          className={clsx(
+            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
+            iconClassName,
+          )}
+        >
+          <Icon className={clsx("h-4 w-4", isRunning && "animate-spin [animation-duration:2.5s]")} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+              {task.title}
+            </p>
+            <span className="shrink-0 text-[10px] text-muted-foreground/40">
+              {new Date(time).toLocaleDateString("zh-CN")}
+            </span>
+          </div>
+          <p className="mt-1 line-clamp-2 break-all text-[12px] leading-relaxed text-muted-foreground/80">
+            <FadeText value={summaryParts.join(" · ")} />
+          </p>
+          {(isRunning || isPending || isPaused) && (
+            <div className="mt-1.5 flex items-center gap-2">
+              <div className="h-1 flex-1 overflow-hidden rounded-full bg-primary/10">
+                {progressPct !== undefined ? (
+                  <div
+                    className={clsx(
+                      "h-full rounded-full transition-[width] duration-300",
+                      isPaused ? "bg-amber-500" : "bg-primary",
+                    )}
+                    style={{ width: `${progressPct}%` }}
+                  />
+                ) : (
+                  <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+                )}
+              </div>
+              {progressPct !== undefined ? (
+                <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
+                  {Math.floor(progressPct)}%
+                </span>
+              ) : null}
+            </div>
+          )}
+          {actions.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              {actions.map((action) => (
+                <button
+                  key={action.label}
+                  type="button"
+                  onClick={action.onClick}
+                  className={clsx(
+                    "inline-flex cursor-pointer items-center gap-1 text-[11px] hover:underline",
+                    action.danger ? "text-destructive/80" : "text-primary",
+                  )}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      {hasLogs && (
+        <div
+          className={clsx(
+            "grid transition-[grid-template-rows,opacity] duration-300 ease-spring-soft",
+            expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+          )}
+        >
+          <div className="overflow-hidden">
+            <div className="mt-2 max-h-[200px] overflow-y-auto rounded-lg bg-black/[0.03] px-2.5 py-2 dark:bg-white/[0.03]">
+              {task.logs.map((log, i) => (
+                <div
+                  key={i}
+                  className="flex items-start gap-2 py-0.5 font-mono text-[11px] leading-tight"
+                >
+                  <span className="shrink-0 tabular-nums text-muted-foreground/50">
+                    {formatLogTime(log.time)}
+                  </span>
+                  <span
+                    className={clsx(
+                      "shrink-0",
+                      log.level === "error"
+                        ? "text-red-500"
+                        : log.level === "warn"
+                          ? "text-amber-500"
+                          : "text-muted-foreground",
+                    )}
+                  >
+                    {log.level === "error" ? "ERR" : log.level === "warn" ? "WRN" : "INF"}
+                  </span>
+                  <span className="break-all text-foreground/80">{log.message}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 /**
- * 更新下载进度（后台下载时也显示在通知中心）：
- * 左侧圆形进度条，右侧「正在下载更新」+ 版本 / 百分比。
- *
- * 去重：更新全生命周期已由 UpdateNotificationBridge 推成同一条通知
- * （local:update:<version>）进入通知中心，通知行自带标题/摘要/真实进度/
- * 动作按钮。通知行已在中心时不再渲染这张下载卡，避免两张更新卡重复；
- * 通知行被用户删掉、或还没收进中心（横幅阶段）时，这张卡照常兜底显示。
+ * 更新下载兜底卡（与通知卡同款样式）：更新通知行已在中心时不渲染（去重，
+ * 见上一轮方案 a）；通知行被删或还没收进中心（横幅阶段）时兜底显示，
+ * 作为混排列表里的一张普通卡，不再是独立分区。
  */
-function UpdateDownloadNotice() {
-  const downloading = useUpdateStore((s) => s.downloading);
+function UpdateDownloadRow() {
   const installed = useUpdateStore((s) => s.installed);
   const progress = useUpdateStore((s) => s.progress);
   const update = useUpdateStore((s) => s.update);
-  const updateNoticeInCenter = useNotificationStore((s) =>
-    s.items.some(
-      (item) => item.id.startsWith("local:update:") && item.entered && !item.deleted,
-    ),
-  );
-
-  if (!downloading && !installed) return null;
-  if (updateNoticeInCenter) return null;
-
   const percent = installed ? 100 : Math.max(0, Math.min(100, progress?.percent ?? 0));
   return (
-    <div className="flex flex-col gap-2.5">
-      <SectionHeader title="下载任务" count={1} />
-      <button
-        type="button"
-        onClick={() => useRouteStore.getState().navigate("update")}
-        className="notice-surface flex items-center gap-3 rounded-[14px] px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.03]"
-        aria-label="打开更新页"
-      >
-        {installed ? (
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500">
-            <CheckCircle2 className="h-4 w-4" />
-          </span>
-        ) : (
-          <CircularProgress percent={percent} />
-        )}
+    <div className="notice-surface rounded-[14px] px-3.5 py-2.5">
+      <div className="flex items-start gap-2">
+        <span
+          className={clsx(
+            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
+            installed ? "bg-emerald-500/15 text-emerald-500" : "bg-primary/10 text-primary",
+          )}
+        >
+          {installed ? <CheckCircle2 className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
+        </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-medium text-foreground">
             {installed ? "更新已下载" : "正在下载更新"}
+            {update?.version ? ` v${update.version}` : ""}
           </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {update?.version ? `v${update.version} · ` : ""}
-            {installed ? "点击前往安装" : `${percent.toFixed(0)}%`}
+          <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground/80">
+            {installed ? "下载完成，点击前往安装。" : `正在后台下载更新 · ${Math.floor(percent)}%`}
           </p>
+          {!installed && (
+            <div className="mt-1.5 flex items-center gap-2">
+              <div className="h-1 flex-1 overflow-hidden rounded-full bg-primary/10">
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-300"
+                  style={{ width: `${percent}%` }}
+                />
+              </div>
+              <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
+                {Math.floor(percent)}%
+              </span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => useRouteStore.getState().navigate("update")}
+            className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] text-primary hover:underline"
+          >
+            <ExternalLink className="h-3 w-3" />
+            {installed ? "前往安装" : "查看进度"}
+          </button>
         </div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50" />
-      </button>
+      </div>
     </div>
   );
 }
 
+
 /**
  * 任务面板：Windows 通知中心式右侧浮层。
- * 内容优先级：进行中的任务 → 通知（统一 v2 结构）→ 历史任务（默认折叠）。
+ * 任务与通知同款卡片样式、混排在同一个列表：置顶通知与进行中/已暂停
+ * 任务优先，其余任务（含历史）与过往通知按时间倒序混排，不再分区。
  * 软件内部的 toast 也写入同一个 notificationStore（category=touse），不再有第二套样式。
  * - 无遮罩，点击面板外部或按 Esc 关闭
  * - 打开时从右侧滑入，关闭时滑出后再卸载
@@ -527,8 +679,6 @@ export function TaskPanel() {
   // 只在面板挂载（打开或正在滑出）期间订阅任务列表；收起后进度推送不再让面板重渲染
   const tasks = useTaskStore((s) => (mounted ? s.tasks : NO_TASKS));
   const [visible, setVisible] = useState(false);
-  // 历史任务记录默认折叠；每次打开面板都回到折叠态
-  const [historyOpen, setHistoryOpen] = useState(false);
 
   // 下拉刷新（在滚动到顶部时继续向下拉）
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -579,11 +729,6 @@ export function TaskPanel() {
     return () => window.clearTimeout(timer);
   }, [open, mounted]);
 
-  // 每次重新打开面板，历史任务恢复到默认折叠
-  useEffect(() => {
-    if (open) setHistoryOpen(false);
-  }, [open]);
-
   // 打开通知中心即视为看到：未读标记自动消除；新进入中心的通知也会立即标记已读。
   useEffect(() => {
     if (!open) return;
@@ -591,18 +736,6 @@ export function TaskPanel() {
       markAllRead();
     }
   }, [open, notificationRecords, markAllRead]);
-
-  // 历史任务被清空后复位折叠态，避免下次出现历史记录时自动展开
-  const hasCompletedTasks = tasks.some(
-    (t) =>
-      t.status === "completed" ||
-      t.status === "failed" ||
-      t.status === "cancelled" ||
-      t.status === "interrupted",
-  );
-  useEffect(() => {
-    if (!hasCompletedTasks) setHistoryOpen(false);
-  }, [hasCompletedTasks]);
 
   // 关闭交互：点击面板外部 / 按 Esc
   useEffect(() => {
@@ -749,9 +882,7 @@ export function TaskPanel() {
 
   if (!mounted) return null;
 
-  // 任务分组
   const activeTasks = tasks.filter((t) => t.status === "pending" || t.status === "running");
-  const pausedTasks = tasks.filter((t) => t.status === "paused");
   const completedTasks = tasks.filter(
     (t) =>
       t.status === "completed" ||
@@ -759,17 +890,43 @@ export function TaskPanel() {
       t.status === "cancelled" ||
       t.status === "interrupted",
   );
-
   const layoutKey = taskLayoutKey(tasks);
-
   const hasClearable = completedTasks.length > 0;
-  const isEmpty =
-    activeTasks.length === 0 &&
-    pausedTasks.length === 0 &&
-    systemNotices.length === 0 &&
-    !updateDownloading &&
-    !updateInstalled &&
-    completedTasks.length === 0;
+
+  // 更新下载兜底卡去重：更新通知行已在中心时不重复显示（见 UpdateDownloadRow）
+  const updateNoticeInCenter = systemNotices.some((item) =>
+    item.id.startsWith("local:update:"),
+  );
+  const showUpdateRow = (updateDownloading || updateInstalled) && !updateNoticeInCenter;
+
+  // 任务与通知混排：置顶通知、进行中/已暂停任务（含更新下载兜底卡）优先，
+  // 其余任务与过往通知按时间倒序混在同一个列表里一起展示。
+  type CenterEntry =
+    | { kind: "task"; key: string; time: number; priority: boolean; task: Task }
+    | { kind: "notice"; key: string; time: number; priority: boolean; notice: NotificationRecord }
+    | { kind: "update"; key: string; time: number; priority: boolean };
+  const centerEntries: CenterEntry[] = [
+    ...(showUpdateRow
+      ? [{ kind: "update" as const, key: "update-download", time: Date.now(), priority: true }]
+      : []),
+    ...tasks.map((task) => ({
+      kind: "task" as const,
+      key: `task:${task.id}`,
+      time: task.finishedAt ?? task.startedAt ?? task.createdAt,
+      priority:
+        task.status === "pending" || task.status === "running" || task.status === "paused",
+      task,
+    })),
+    ...systemNotices.map((notice) => ({
+      kind: "notice" as const,
+      key: `notice:${notice.id}`,
+      time: notice.notifiedAt,
+      priority: notice.isPinned,
+      notice,
+    })),
+  ].sort((a, b) => Number(b.priority) - Number(a.priority) || b.time - a.time);
+
+  const isEmpty = centerEntries.length === 0;
 
   return (
     <MotionConfig reducedMotion={reduceMotion ? "always" : "never"}>
@@ -874,94 +1031,25 @@ export function TaskPanel() {
             </span>
           </div>
           <div className="px-4 py-4">
-            <div className="flex flex-col gap-5">
-              <UpdateDownloadNotice />
+            <div className="flex flex-col gap-2.5">
               <AnimatePresence initial={false}>
-                {/* 1. 进行中的任务（最高优先级） */}
-                {activeTasks.length > 0 && (
-                  <m.section key="active" {...SECTION_MOTION}>
-                    <SectionHeader title="进行中" count={activeTasks.length} />
-                    <AnimatePresence initial={false}>
-                      {activeTasks.map((t, i) => (
-                        <TaskItem key={t.id} task={t} index={i} layoutKey={layoutKey} />
-                      ))}
-                    </AnimatePresence>
-                  </m.section>
-                )}
-
-                {/* 已暂停 */}
-                {pausedTasks.length > 0 && (
-                  <m.section key="paused" {...SECTION_MOTION}>
-                    <SectionHeader title="已暂停" tone="amber" count={pausedTasks.length} />
-                    <AnimatePresence initial={false}>
-                      {pausedTasks.map((t, i) => (
-                        <TaskItem key={t.id} task={t} index={i} layoutKey={layoutKey} />
-                      ))}
-                    </AnimatePresence>
-                  </m.section>
-                )}
-
-                {/* 2. 系统通知（服务端下发的全局公告） */}
-                {systemNotices.length > 0 && (
-                  <m.section key="notices" {...SECTION_MOTION}>
-                    <SectionHeader title="通知" count={systemNotices.length} />
-                    <AnimatePresence initial={false}>
-                      {systemNotices.map((n, i) => (
-                        <AnimatedItem key={n.id} index={i}>
-                          <NoticeRow notice={n} />
-                        </AnimatedItem>
-                      ))}
-                    </AnimatePresence>
-                  </m.section>
-                )}
-
-                {/* 3. 历史任务（最低优先级，默认折叠） */}
-                {completedTasks.length > 0 && (
-                  <m.section key="history" {...SECTION_MOTION}>
-                    <button
-                      type="button"
-                      onClick={() => setHistoryOpen((v) => !v)}
-                      aria-expanded={historyOpen}
-                      className="group flex w-full items-center justify-between gap-2 text-left cursor-pointer"
-                    >
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <ChevronDown
-                          className={clsx(
-                            "w-3 h-3 shrink-0 text-muted-foreground/50 transition-transform duration-200 ease-spring-soft",
-                            historyOpen && "rotate-180",
-                          )}
-                        />
-                        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-foreground/30">
-                          历史任务
-                        </h3>
-                        <span className="rounded-full bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground/50">
-                          {completedTasks.length}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-[10px] text-muted-foreground/30 transition-colors group-hover:text-muted-foreground/60">
-                        {historyOpen ? "收起" : "展开"}
-                      </span>
-                    </button>
-
-                    <AnimatePresence initial={false}>
-                      {historyOpen && (
-                        <m.div
-                          key="history-list"
-                          initial={{ opacity: 0, y: -6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -6 }}
-                          transition={blockTransition}
-                          className="flex flex-col gap-2.5"
-                        >
-                          <AnimatePresence initial={false}>
-                            {completedTasks.map((t, i) => (
-                              <TaskItem key={t.id} task={t} index={i} layoutKey={layoutKey} />
-                            ))}
-                          </AnimatePresence>
-                        </m.div>
+                {centerEntries.map((entry, i) =>
+                  entry.kind === "task" ? (
+                    <TaskItem
+                      key={entry.key}
+                      task={entry.task}
+                      index={i}
+                      layoutKey={layoutKey}
+                    />
+                  ) : (
+                    <AnimatedItem key={entry.key} index={i}>
+                      {entry.kind === "update" ? (
+                        <UpdateDownloadRow />
+                      ) : (
+                        <NoticeRow notice={entry.notice} />
                       )}
-                    </AnimatePresence>
-                  </m.section>
+                    </AnimatedItem>
+                  ),
                 )}
               </AnimatePresence>
             </div>

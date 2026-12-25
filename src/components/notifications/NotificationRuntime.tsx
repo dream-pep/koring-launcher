@@ -7,7 +7,7 @@ import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight, Pin, X } from "lucide-react";
 import clsx from "clsx";
 import { useNotificationStore, pendingNotifications } from "@/stores/notificationStore";
 import { useKoringAuthStore } from "@/stores/koringAuthStore";
@@ -15,11 +15,7 @@ import { useTaskPanelStore } from "@/stores/taskPanelStore";
 import { launcherAccountNotifications } from "@/api/launcher-api";
 import { runNotificationAction } from "@/lib/notification-actions";
 import { originStyleFor } from "@/lib/pointer-origin";
-import {
-  NOTIFICATION_CATEGORY_LABELS,
-  NotificationBannerView,
-  NotificationIconView,
-} from "./presets";
+import { NotificationBannerView, NotificationIconView } from "./presets";
 
 /** 与 index.css 的 notification-toast-exit-right 动画时长一致 */
 const EXIT_ANIMATION_MS = 240;
@@ -270,16 +266,12 @@ export function NotificationRuntime() {
             />
           ) : null}
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                {NOTIFICATION_CATEGORY_LABELS[active.category]}
-              </span>
+            {/* 不展示类别标签：左侧图标已能表意，标题直接打头（置顶只留小图钉） */}
+            <p className="flex items-start gap-1 break-all text-[13px] font-semibold text-foreground">
               {active.isPinned ? (
-                <span className="text-[10px] text-muted-foreground">置顶</span>
+                <Pin className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
               ) : null}
-            </div>
-            <p className="mt-1 break-all text-[13px] font-semibold text-foreground">
-              {active.title}
+              <span>{active.title}</span>
             </p>
             {active.summary ? (
               <p className="mt-0.5 line-clamp-3 break-all text-xs text-muted-foreground">
