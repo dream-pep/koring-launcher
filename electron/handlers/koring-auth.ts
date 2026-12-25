@@ -30,7 +30,7 @@ export function registerKoringAuthHandlers() {
 
   handleResult('koring-auth:poll-token', async (deviceCode: string) => {
     requireKoringDevice();
-    const user = saveKoringAuth(await pollForTokenOnce(deviceCode));
+    const user = await saveKoringAuth(await pollForTokenOnce(deviceCode));
     return { user };
   });
 
@@ -38,8 +38,8 @@ export function registerKoringAuthHandlers() {
    * 只返回渲染端展示所需的资料（user / expires_at）。
    * access_token / refresh_token / id_token 仅保留在主进程内存与加密文件里。
    */
-  handleResult('koring-auth:get-user', () => {
-    const stored = readKoringAuth();
+  handleResult('koring-auth:get-user', async () => {
+    const stored = await readKoringAuth();
     return stored?.user?.sub ? { user: stored.user, expires_at: stored.expires_at } : null;
   }, (e) => {
     log.warn(`[koring-auth] 读取本地登录态失败：${errorText(e)}`);

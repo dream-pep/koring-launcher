@@ -198,8 +198,8 @@ export function refreshAndSaveKoringAuth(refresh_token: string): Promise<TokenRe
   if (refreshInFlight && refreshInFlight.token === refresh_token) return refreshInFlight.promise;
 
   const promise = refreshAccessToken(refresh_token)
-    .then((result) => {
-      saveKoringAuth(result);
+    .then(async (result) => {
+      await saveKoringAuth(result);
       lastRefresh = { token: refresh_token, at: Date.now(), result };
       return result;
     })
@@ -241,7 +241,7 @@ export function koringAccountPath(): string {
   return path.join(__dirname, '..', '..', 'koring-account.json');
 }
 
-export function saveKoringAuth(tokenRes: TokenResponse): KoringUser {
+export async function saveKoringAuth(tokenRes: TokenResponse): Promise<KoringUser> {
   const user = decodeIdToken(tokenRes.id_token);
   const auth: StoredKoringAuth = {
     user,
@@ -251,7 +251,7 @@ export function saveKoringAuth(tokenRes: TokenResponse): KoringUser {
     expires_at: Date.now() + tokenRes.expires_in * 1000,
   };
   // 独立加密文件：不再写旧版 koring-auth.json，也不写 Koring.yml 的 koringUser
-  writeSecureJson(koringAccountPath(), auth);
+  await writeSecureJson(koringAccountPath(), auth);
   return user;
 }
 
@@ -270,13 +270,13 @@ function normalizeUser(user: KoringUser): KoringUser {
  * 迁移专用：把旧版 koring-auth.json / Koring.yml koringUser / 伪微软账户中恢复出的
  * Koring 会话写入新的加密文件。
  */
-export function saveRecoveredKoringAuth(auth: {
+export async function saveRecoveredKoringAuth(auth: {
   user: KoringUser;
   access_token?: string;
   refresh_token?: string;
   id_token?: string;
   expires_at?: number;
-}): void {
+}): Promise<void> {
   if (!auth.user?.sub) return;
   const stored: StoredKoringAuth = {
     user: normalizeUser(auth.user),
@@ -285,11 +285,11 @@ export function saveRecoveredKoringAuth(auth: {
     id_token: auth.id_token ?? '',
     expires_at: auth.expires_at ?? 0,
   };
-  writeSecureJson(koringAccountPath(), stored);
+  await writeSecureJson(koringAccountPath(), stored);
 }
 
-export function readKoringAuth(): StoredKoringAuth | null {
-  const auth = readSecureJson<StoredKoringAuth>(koringAccountPath());
+export async function readKoringAuth(): Promise<StoredKoringAuth | null> {
+  const auth = await readSecureJson<StoredKoringAuth>(koringAccountPath());
   if (!auth?.user?.sub || !auth.refresh_token) return null;
   return {
     user: normalizeUser(auth.user),
@@ -317,7 +317,7 @@ export function deleteKoringAuth(): void {
  * - 网络不可达等其它错误 → error（不能因为断网就把用户踢下线）。
  */
 export async function validateKoringAuth(): Promise<KoringAuthValidation> {
-  const stored = readKoringAuth();
+  const stored = await readKoringAuth();
   if (!stored?.refresh_token) {
     return { status: 'expired', message: '尚未登录 Koring Account' };
   }

@@ -28,12 +28,12 @@ import { handleResult } from './ipc-result';
 export function registerAuthHandlers() {
   // ---------- 旧版单账号接口（Koring 启动器账号 / 兼容保留）----------
 
-  handleResult('auth:get', () => {
-    return readAuth();
+  handleResult('auth:get', async () => {
+    return await readAuth();
   }, String);
 
-  handleResult('auth:save', (auth) => {
-    writeAuth(auth);
+  handleResult('auth:save', async (auth) => {
+    await writeAuth(auth);
     return null;
   }, String);
 
@@ -64,8 +64,8 @@ export function registerAuthHandlers() {
       lastLoginAt: now,
     };
 
-    const store = upsertAccount(readAuthStore(), account);
-    writeAuthStore(store);
+    const store = upsertAccount(await readAuthStore(), account);
+    await writeAuthStore(store);
     return store;
   });
 
@@ -91,20 +91,20 @@ export function registerAuthHandlers() {
       lastLoginAt: now,
     };
 
-    const store = upsertAccount(readAuthStore(), account);
-    writeAuthStore(store);
+    const store = upsertAccount(await readAuthStore(), account);
+    await writeAuthStore(store);
     return store;
   });
 
   // 删除账号
-  ipcMain.handle('auth:account-remove', (_event, payload: { id: string }) => {
+  ipcMain.handle('auth:account-remove', async (_event, payload: { id: string }) => {
     try {
       const id = payload?.id;
       if (!id) {
         return { success: false, data: null, error: '缺少账号 ID' };
       }
-      const store = removeAccount(readAuthStore(), id);
-      writeAuthStore(store);
+      const store = removeAccount(await readAuthStore(), id);
+      await writeAuthStore(store);
       return { success: true, data: store, error: null };
     } catch (e: unknown) {
       return { success: false, data: null, error: String(e) };
@@ -112,14 +112,14 @@ export function registerAuthHandlers() {
   });
 
   // 切换当前账号
-  ipcMain.handle('auth:account-set-active', (_event, payload: { id: string }) => {
+  ipcMain.handle('auth:account-set-active', async (_event, payload: { id: string }) => {
     try {
       const id = payload?.id;
       if (!id) {
         return { success: false, data: null, error: '缺少账号 ID' };
       }
-      const store = setActiveAccount(readAuthStore(), id);
-      writeAuthStore(store);
+      const store = setActiveAccount(await readAuthStore(), id);
+      await writeAuthStore(store);
       return { success: true, data: store, error: null };
     } catch (e: unknown) {
       return { success: false, data: null, error: String(e) };

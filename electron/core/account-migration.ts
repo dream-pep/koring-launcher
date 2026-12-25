@@ -62,10 +62,10 @@ function parseKoringUser(raw?: string): KoringUser | null {
 }
 
 /** 从一条伪微软账户恢复 Koring 会话 */
-function recoverFromAccount(account: AuthAccount): boolean {
+async function recoverFromAccount(account: AuthAccount): Promise<boolean> {
   const user = parseKoringUser(account.xboxProfile);
   if (!user) return false;
-  saveRecoveredKoringAuth({
+  await saveRecoveredKoringAuth({
     user,
     access_token: account.accessToken,
     refresh_token: account.refreshToken,
@@ -73,11 +73,11 @@ function recoverFromAccount(account: AuthAccount): boolean {
   return true;
 }
 
-export function migrateAccountStorage(): void {
+export async function migrateAccountStorage(): Promise<void> {
   try {
-    migrateKoringAccount();
-    migrateGameAccounts();
-    cleanupLegacyConfig();
+    await migrateKoringAccount();
+    await migrateGameAccounts();
+    await cleanupLegacyConfig();
     log.info('[account-migration] 账户数据迁移完成');
   } catch (e) {
     log.warn(
@@ -89,17 +89,17 @@ export function migrateAccountStorage(): void {
 }
 
 /** 1) Koring Account：新文件不存在时，从旧文件 / 配置 / 伪账户恢复 */
-function migrateKoringAccount(): void {
-  const hasKoringAuth = readKoringAuth() !== null;
+async function migrateKoringAccount(): Promise<void> {
+  const hasKoringAuth = (await readKoringAuth()) !== null;
 
   // 旧版 koring-auth.json（Koring 特征）→ 新文件
-  const legacy = readAuth();
+  const legacy = await readAuth();
   const legacyIsKoring = looksLikeKoringAuthData(legacy);
   let recoveredFromLegacy = false;
   if (!hasKoringAuth && legacyIsKoring) {
     const user = parseKoringUser(legacy.xboxProfile);
     if (user) {
-      saveRecoveredKoringAuth({
+      await saveRecoveredKoringAuth({
         user,
         access_token: legacy.accessToken,
         refresh_token: legacy.refreshToken,
@@ -118,13 +118,13 @@ function migrateKoringAccount(): void {
 }
 
 /** 2) 游戏账户：删除伪 Koring 账户，并把旧版明文重写为加密信封 */
-function migrateGameAccounts(): void {
-  const store = readAuthStore();
+async function migrateGameAccounts(): Promise<void> {
+  const store = await readAuthStore();
   const phantoms = store.accounts.filter(looksLikeKoringAccount);
 
   // 若 Koring 新文件仍不存在，从第一条伪账户里恢复会话（尽力而为）
-  if (readKoringAuth() === null && phantoms.length > 0) {
-    if (recoverFromAccount(phantoms[0])) {
+  if ((await readKoringAuth()) === null && phantoms.length > 0) {
+    if (await recoverFromAccount(phantoms[0])) {
       log.info('[account-migration] 已从游戏账户中的伪 Koring 账户恢复登录态');
     }
   }
@@ -132,7 +132,7 @@ function migrateGameAccounts(): void {
   if (phantoms.length === 0) {
     // 没有伪账户：只确保旧版明文文件被重写为加密信封
     if (store.accounts.length > 0 && !isSecureEnvelopeFile(accountsPath())) {
-      writeAuthStore(store);
+      await writeAuthStore(store);
       log.info('[account-migration] 已将游戏账户文件重写为加密存储');
     }
     return;
@@ -142,21 +142,21 @@ function migrateGameAccounts(): void {
   const activeAccountId = accounts.some((account) => account.id === store.activeAccountId)
     ? store.activeAccountId
     : (accounts[0]?.id ?? null);
-  writeAuthStore({ ...store, accounts, activeAccountId });
+  await writeAuthStore({ ...store, accounts, activeAccountId });
   log.info(`[account-migration] 已从游戏账户移除 ${phantoms.length} 个伪 Koring 账户`);
 }
 
 /** 3) 清理 Koring.yml 里的历史 koringUser（含明文 token） */
-function cleanupLegacyConfig(): void {
+async function cleanupLegacyConfig(): Promise<void> {
   try {
     const config = getConfig() as unknown as { koringUser?: LegacyConfigKoringUser };
     if (!config.koringUser) return;
 
     // 如果新 Koring 文件仍不存在，先用配置里的资料尽力恢复
-    if (readKoringAuth() === null && config.koringUser.sub) {
+    if ((await readKoringAuth()) === null && config.koringUser.sub) {
       const user = toKoringUser(config.koringUser);
       if (user) {
-        saveRecoveredKoringAuth({
+        await saveRecoveredKoringAuth({
           user,
           access_token: config.koringUser.accessToken,
           refresh_token: config.koringUser.refreshToken,

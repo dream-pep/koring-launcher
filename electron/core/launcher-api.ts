@@ -602,7 +602,7 @@ export async function fetchLauncherUpdateInfo(params: {
   const { uuid } = await getSmbiosUuid();
   let bearer: string | undefined;
   try {
-    bearer = readKoringAuth()?.access_token?.trim() || undefined;
+    bearer = (await readKoringAuth())?.access_token?.trim() || undefined;
   } catch {
     bearer = undefined;
   }
@@ -736,9 +736,9 @@ export interface RoomReportData {
 }
 
 /** 取本机已登录的 Koring Account access_token（未登录返回空串） */
-function koringAccessToken(): string {
+async function koringAccessToken(): Promise<string> {
   try {
-    return readKoringAuth()?.access_token?.trim() ?? '';
+    return (await readKoringAuth())?.access_token?.trim() ?? '';
   } catch {
     return '';
   }
@@ -753,13 +753,13 @@ async function withKoringToken<T>(call: (token: string) => Promise<T>): Promise<
   if (!isKoringDeviceServiceEnabled()) {
     throw new LauncherApiError('device_service_disabled', KORING_DEVICE_REQUIRED_MESSAGE);
   }
-  let token = koringAccessToken();
+  let token = await koringAccessToken();
   if (!token) throw new LauncherApiError('auth_required', '需要登录 Koring Account 才能上报房间');
   try {
     return await call(token);
   } catch (e) {
     if (!(e instanceof LauncherApiError) || e.httpStatus !== 401) throw e;
-    const refreshToken = readKoringAuth()?.refresh_token?.trim() ?? '';
+    const refreshToken = (await readKoringAuth())?.refresh_token?.trim() ?? '';
     if (!refreshToken) throw e;
     const refreshed = await refreshAndSaveKoringAuth(refreshToken);
     token = refreshed.access_token;
@@ -773,7 +773,7 @@ async function withKoringToken<T>(call: (token: string) => Promise<T>): Promise<
  */
 export async function accountNotifications(limit = 50): Promise<LauncherNotification[]> {
   if (!isKoringDeviceServiceEnabled()) return [];
-  if (!koringAccessToken()) return [];
+  if (!(await koringAccessToken())) return [];
 
   try {
     const data = await withKoringToken((token) =>

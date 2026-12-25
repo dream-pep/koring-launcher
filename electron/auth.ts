@@ -31,8 +31,8 @@ export function authPath(): string {
   return path.join(__dirname, '..', 'koring-auth.json');
 }
 
-export function readAuth(): AuthData {
-  const auth = readSecureJson<AuthData>(authPath());
+export async function readAuth(): Promise<AuthData> {
+  const auth = await readSecureJson<AuthData>(authPath());
   if (!auth) {
     return { username: '', uuid: '', accessToken: '', refreshToken: '', xboxProfile: '' };
   }
@@ -45,8 +45,8 @@ export function readAuth(): AuthData {
   };
 }
 
-export function writeAuth(auth: AuthData): void {
-  writeSecureJson(authPath(), auth);
+export async function writeAuth(auth: AuthData): Promise<void> {
+  await writeSecureJson(authPath(), auth);
 }
 
 export function deleteAuth(): void {
@@ -117,12 +117,12 @@ function emptyStore(): AuthStore {
  * 读取多账号注册表。
  * 若注册表文件不存在，则尝试从旧版单账号文件 koring-auth.json 迁移一条账号（一次性落盘）。
  */
-export function readAuthStore(): AuthStore {
+export async function readAuthStore(): Promise<AuthStore> {
   const filePath = accountsPath();
 
   // 已有注册表（加密信封或旧版裸 JSON）：直接读取并校正结构
   if (fs.existsSync(filePath)) {
-    const raw = readSecureJson<Partial<AuthStore>>(filePath);
+    const raw = await readSecureJson<Partial<AuthStore>>(filePath);
     if (raw && Array.isArray(raw.accounts)) {
       return {
         version: 2,
@@ -137,7 +137,7 @@ export function readAuthStore(): AuthStore {
   // 旧文件迁移：koring-auth.json 中存在**游戏账号**数据时迁移一条。
   // Koring Account 历史数据也写在这里，必须先用 looksLikeKoringAuthData 排除，
   // 否则会在游戏账户列表里出现一个伪造的微软正版账户。
-  const legacy = readAuth();
+  const legacy = await readAuth();
   if (legacy.username && legacy.uuid && !looksLikeKoringAuthData(legacy)) {
     const now = Date.now();
     const account: AuthAccount = {
@@ -153,7 +153,7 @@ export function readAuthStore(): AuthStore {
     };
     const store: AuthStore = { version: 2, activeAccountId: account.id, accounts: [account] };
     // 一次性落盘，避免后续 koring-auth.json 变更导致重复迁移
-    writeAuthStore(store);
+    await writeAuthStore(store);
     return store;
   }
 
@@ -161,8 +161,8 @@ export function readAuthStore(): AuthStore {
 }
 
 // 写入多账号注册表（加密落盘；旧版明文会在 account-migration 中重写）
-export function writeAuthStore(store: AuthStore): void {
-  writeSecureJson(accountsPath(), store);
+export async function writeAuthStore(store: AuthStore): Promise<void> {
+  await writeSecureJson(accountsPath(), store);
 }
 
 /**

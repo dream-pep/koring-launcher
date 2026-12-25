@@ -198,9 +198,9 @@ function inferVersionFromPath(target: string): string {
  * 本机已登录的 Koring 账号用户名（陶瓦联机显示名的唯一来源）。
  * 只读独立的 koring-account.json（加密）；未登录返回空串。
  */
-function readKoringUsername(): string {
+async function readKoringUsername(): Promise<string> {
   try {
-    return readKoringAuth()?.user?.username?.trim() ?? '';
+    return (await readKoringAuth())?.user?.username?.trim() ?? '';
   } catch {
     return '';
   }
@@ -1001,7 +1001,7 @@ export class TerracottaService {
       this.resetTunnel();
       log.info('[terracotta] host relay nodes', publicNodes, room ? `reopen=${room}` : '');
       await client.scanning({
-        player: this.resolvePlayer(payload.player),
+        player: await this.resolvePlayer(payload.player),
         publicNodes,
         ...(room ? { room } : {}),
       });
@@ -1020,7 +1020,7 @@ export class TerracottaService {
     return this.withRunning(async () => {
       const client = createTcHttpClient(this.port);
       const strategies = this.buildGuestNodeStrategies();
-      const player = this.resolvePlayer(payload.player);
+      const player = await this.resolvePlayer(payload.player);
       this.clearGuestPlan();
       this.guestPlan = { room, player, strategies, index: 0, lastHandledIndex: -1 };
       log.info(
@@ -1425,15 +1425,15 @@ export class TerracottaService {
    * 显示名缺省顺序：入参 → 本机已登录的 Koring 账号用户名。
    * 不接受自定义昵称（设置页已移除该项），显示名始终跟随 Koring 账号。
    */
-  private resolvePlayer(input?: string): string {
+  private async resolvePlayer(input?: string): Promise<string> {
     const direct = typeof input === 'string' ? input.trim() : '';
     if (direct) return direct;
 
-    const koringName = readKoringUsername();
+    const koringName = await readKoringUsername();
     if (koringName) return koringName;
 
     try {
-      const store = readAuthStore();
+      const store = await readAuthStore();
       const active =
         store.accounts.find((account) => account.id === store.activeAccountId) ?? store.accounts[0];
       return active?.username?.trim() ?? '';

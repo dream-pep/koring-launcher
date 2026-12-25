@@ -316,7 +316,7 @@ function registerAllHandlers() {
   registerImageProxyHandlers();
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   log.info('应用就绪，开始初始化主进程');
   registerAllHandlers();
   registerResourceProtocol();
@@ -327,7 +327,7 @@ app.whenReady().then(() => {
   migrateLegacyFiles();
 
   // 账户数据迁移：旧 Koring 凭据 → 独立 koring-account.json；清理伪微软账户；旧明文 → 加密
-  migrateAccountStorage();
+  await migrateAccountStorage();
 
   // Run startup checks before creating windows
   const { isFirstLaunch, config } = runStartupChecks();

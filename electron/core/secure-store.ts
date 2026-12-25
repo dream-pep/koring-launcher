@@ -1,7 +1,8 @@
 /**
  * 账户凭据的安全落盘工具。
  *
- * - 使用 Electron `safeStorage`（Windows 为 DPAPI；macOS Keychain；Linux 视 keyring 而定）
+ * - 使用 Electron `safeStorage` 异步 API（同步 API 已在 Electron 45 弃用、46 移除；
+ *   Windows 为 DPAPI；macOS Keychain；Linux 视 keyring 而定）
  *   加密整个 JSON；渲染端永远拿不到明文凭据。
  * - 文件格式：
  *   `{ "v": 1, "enc": "safeStorage" | "none", "data": "<base64 或 JSON 字符串>" }`
@@ -37,9 +38,9 @@ function isEnvelope(value: unknown): value is SecureEnvelope {
 }
 
 /** 当前环境是否真的能加密（未 ready / Linux 无 keyring 时可能为 false） */
-export function isSecureStorageAvailable(): boolean {
+export async function isSecureStorageAvailable(): Promise<boolean> {
   try {
-    return app.isReady() && safeStorage.isEncryptionAvailable();
+    return app.isReady() && (await safeStorage.isAsyncEncryptionAvailable());
   } catch {
     return false;
   }
@@ -78,17 +79,17 @@ export function isSecureEnvelopeFile(file: string): boolean {
 }
 
 /** 写入安全 JSON（临时文件 + 替换；权限尽量收紧到 0600） */
-export function writeSecureJson(file: string, value: unknown): void {
+export async function writeSecureJson(file: string, value: unknown): Promise<void> {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const json = JSON.stringify(value);
 
   let envelope: SecureEnvelope;
-  if (isSecureStorageAvailable()) {
+  if (await isSecureStorageAvailable()) {
     try {
       envelope = {
         v: ENVELOPE_VERSION,
         enc: 'safeStorage',
-        data: safeStorage.encryptString(json).toString('base64'),
+        data: (await safeStorage.encryptStringAsync(json)).toString('base64'),
       };
     } catch (e) {
       log.warn(
@@ -123,7 +124,7 @@ export function writeSecureJson(file: string, value: unknown): void {
  * - 旧版裸 JSON → 原样返回对象；
  * - 损坏/解密失败 → 备份后返回 null。
  */
-export function readSecureJson<T>(file: string): T | null {
+export async function readSecureJson<T>(file: string): Promise<T | null> {
   if (!fs.existsSync(file)) return null;
 
   let raw: string;
@@ -144,11 +145,25 @@ export function readSecureJson<T>(file: string): T | null {
 
   if (isEnvelope(parsed)) {
     try {
-      const json =
-        parsed.enc === 'safeStorage'
-          ? safeStorage.decryptString(Buffer.from(parsed.data, 'base64'))
-          : parsed.data;
-      return JSON.parse(json) as T;
+      if (parsed.enc !== 'safeStorage') {
+        return JSON.parse(parsed.data) as T;
+      }
+      // 旧版同步 encryptString 的密文可被 decryptStringAsync 直接解开，信封格式不变
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(
+        Buffer.from(parsed.data, 'base64'),
+      );
+      const value = JSON.parse(result) as T;
+      if (shouldReEncrypt) {
+        // 密钥已轮换：用新密钥重写一次；失败不影响本次读取
+        try {
+          await writeSecureJson(file, value);
+        } catch (e) {
+          log.warn(
+            `[secure-store] 密钥轮换后重写 ${path.basename(file)} 失败：${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+      }
+      return value;
     } catch (e) {
       return backupCorrupt(
         file,
