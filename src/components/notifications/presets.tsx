@@ -89,10 +89,14 @@ function presetIconName(
   media: NotificationMediaRef | null,
   category: NotificationCategory
 ): NotificationIconPresetKey {
-  if (media?.type === "preset" && media.value in NOTIFICATION_ICON_PRESETS) {
+  // 用自有属性判断：服务端下发 "constructor" / "valueOf" 这类原型链上的名字时，
+  // `in` 会命中 Object.prototype，把非组件当组件渲染而整窗白屏
+  if (media?.type === "preset" && Object.prototype.hasOwnProperty.call(NOTIFICATION_ICON_PRESETS, media.value)) {
     return media.value as NotificationIconPresetKey;
   }
-  return DEFAULT_ICON_BY_CATEGORY[category] ?? "info";
+  return Object.prototype.hasOwnProperty.call(DEFAULT_ICON_BY_CATEGORY, category)
+    ? DEFAULT_ICON_BY_CATEGORY[category]
+    : "info";
 }
 
 export function presetIconOf(
@@ -171,7 +175,9 @@ export function NotificationBannerView({
     );
   }
 
-  const preset = NOTIFICATION_BANNER_PRESETS[media.value];
+  const preset = Object.prototype.hasOwnProperty.call(NOTIFICATION_BANNER_PRESETS, media.value)
+    ? NOTIFICATION_BANNER_PRESETS[media.value]
+    : undefined;
   const Icon = preset?.icon ?? presetIconOf(null, category);
   return (
     <div

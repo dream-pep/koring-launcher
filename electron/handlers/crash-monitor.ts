@@ -69,7 +69,25 @@ function sendToCrashWindow(data: CrashEntry) {
   }
 }
 
+/** 记一条崩溃日志并弹出崩溃窗口 */
+export function reportCrash(entry: CrashEntry) {
+  writeCrashLog(entry);
+  sendToCrashWindow(entry);
+}
+
 export function setupCrashListeners(mainWindow: electron.BrowserWindow) {
+  // 主页面加载失败（dist 缺失、开发服务器没起等）：ready-to-show 不会触发，必须给出出口
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    // -3 = ERR_ABORTED：页面自己发起的跳转/刷新打断了上一次加载，不算失败
+    if (!isMainFrame || errorCode === -3) return;
+    reportCrash({
+      timestamp: new Date().toISOString(),
+      type: 'load-failed',
+      message: `主界面加载失败: ${errorDescription} (${errorCode})`,
+      details: { url: validatedURL },
+    });
+  });
+
   mainWindow.webContents.on('render-process-gone', (_event: any, details: any) => {
     const entry: CrashEntry = {
       timestamp: new Date().toISOString(),

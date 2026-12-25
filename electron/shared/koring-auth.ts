@@ -7,6 +7,8 @@ export interface DeviceAuthResponse {
   verification_uri: string;
   verification_uri_complete: string;
   expires_in: number;
+  /** 建议的轮询间隔（秒），服务端可不给 */
+  interval?: number;
 }
 
 export interface KoringUser {

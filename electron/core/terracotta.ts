@@ -256,6 +256,23 @@ function readTarString(buffer: Buffer, start: number, length: number): string {
   return slice.subarray(0, nul === -1 ? slice.length : nul).toString('utf8');
 }
 
+/**
+ * mac / Linux：确保可执行位。手写 tar 解包不保留权限位，运行时下载的程序默认 0644，
+ * spawn 会报 EACCES；已经装好的旧版本在启动前也补一次。Windows 不需要。
+ */
+function ensureExecutable(file: string): void {
+  if (process.platform === 'win32' || !file) return;
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+  } catch {
+    try {
+      fs.chmodSync(file, 0o755);
+    } catch (e) {
+      log.warn(`[terracotta] 设置可执行权限失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+}
+
 /** 读取 tar 头里的八进制（兼容 GNU base-256）数值字段 */
 function readTarNumber(buffer: Buffer, start: number, length: number): number {
   const slice = buffer.subarray(start, start + length);
@@ -666,6 +683,7 @@ export class TerracottaService {
       );
       const exePath = findExecutableIn(tmpDir);
       if (!exePath) throw new Error('安装包中未找到 terracotta 可执行文件');
+      ensureExecutable(exePath);
       const exeStat = fs.statSync(exePath);
       if (exeStat.size <= MIN_BINARY_SIZE) {
         throw new Error(`可执行文件大小异常（${exeStat.size} 字节）`);
@@ -799,7 +817,10 @@ export class TerracottaService {
     this.phase = 'starting';
     this.processError = null;
     this.error = '';
+    // 新进程的 /state index 从 0 重新计数；不清掉的话，崩溃重启后的新快照全会被当成旧响应丢弃
+    this.index = 0;
     this.emitStatus(true);
+    ensureExecutable(binary.path);
 
     const portFile = this.portFilePath();
     try {
@@ -1552,6 +1573,11 @@ export class TerracottaService {
     } catch {
       if (!this.guestPlan) return;
       log.warn('[terracotta] 重置状态时上游进程已退出，重启联机服务后再重试加入');
+      // 此时轮询还没累计到崩溃阈值，phase 仍是 running，直接 start() 会原样返回：先按已退出处理
+      this.stopPolling();
+      this.phase = 'crashed';
+      this.port = 0;
+      this.index = 0;
       try {
         await this.start();
       } catch (e) {
@@ -1562,7 +1588,7 @@ export class TerracottaService {
         this.emitStatus(true);
         return;
       }
-      if (!this.guestPlan || this.phase !== 'running' || this.port <= 0) return;
+      if (!this.guestPlan || (this.phase as TcPhase) !== 'running' || this.port <= 0) return;
       client = createTcHttpClient(this.port);
     }
     if (!this.guestPlan || this.phase !== 'running') return;

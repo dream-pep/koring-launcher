@@ -13,16 +13,17 @@ import {
   SettingNotice,
 } from "@/components/setting";
 
-/** 高级设置的默认值（「重置本页」用） */
+/**
+ * 本页各项的默认值（「重置本页」用）。
+ * 只含本页显示的设置；启动后行为、窗口大小、自动进服在「游戏」页，不在这里重置。
+ */
 const ADVANCED_DEFAULTS = {
-  afterLaunch: "minimize",
-  winMode: "default",
-  customWidth: 854,
-  customHeight: 480,
   gameArgs: "",
   preLaunchCmd: "",
+  wrapperCmd: "",
+  postExitCmd: "",
+  alwaysShowInstallDetails: false,
   debugMode: false,
-  server: { ip: "", port: 25565 },
 };
 
 export function AdvancedSetting() {

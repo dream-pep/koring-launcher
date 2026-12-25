@@ -56,6 +56,9 @@ function responseForLog(raw: string): string {
   }
 }
 
+/** OIDC 请求超时：服务无响应时不让登录轮询 / 会话校验一直挂着 */
+const OIDC_TIMEOUT_MS = 15_000;
+
 function postForm(url: string, data: Record<string, string>): Promise<any> {
   return new Promise((resolve, reject) => {
     const params = new URLSearchParams(data);
@@ -118,6 +121,9 @@ function postForm(url: string, data: Record<string, string>): Promise<any> {
         });
       }
     );
+    req.setTimeout(OIDC_TIMEOUT_MS, () => {
+      req.destroy(new Error(`连接 Koring Account 超时（${OIDC_TIMEOUT_MS / 1000} 秒无响应）`));
+    });
     req.on('error', reject);
     req.write(body);
     req.end();
@@ -172,6 +178,36 @@ export async function refreshAccessToken(refresh_token: string): Promise<TokenRe
   });
   if (res.error) throw new Error(res.error_description || res.error);
   return res as TokenResponse;
+}
+
+let refreshInFlight: { token: string; promise: Promise<TokenResponse> } | null = null;
+let lastRefresh: { token: string; at: number; result: TokenResponse } | null = null;
+/** 同一个旧 refresh_token 在这段时间内再来续期，直接复用刚拿到的结果 */
+const REFRESH_REUSE_MS = 60_000;
+
+/**
+ * 用 refresh_token 续期并写回本地（同一时间只发一次）。
+ * refresh_token 是一次性的：并发两次续期时后一次会被上游判为 invalid_grant，
+ * 进而被当成「登录已过期」把用户踢下线，所以这里合并并发请求，
+ * 并让稍后拿着同一个旧令牌来的调用直接复用结果。
+ */
+export function refreshAndSaveKoringAuth(refresh_token: string): Promise<TokenResponse> {
+  if (lastRefresh && lastRefresh.token === refresh_token && Date.now() - lastRefresh.at < REFRESH_REUSE_MS) {
+    return Promise.resolve(lastRefresh.result);
+  }
+  if (refreshInFlight && refreshInFlight.token === refresh_token) return refreshInFlight.promise;
+
+  const promise = refreshAccessToken(refresh_token)
+    .then((result) => {
+      saveKoringAuth(result);
+      lastRefresh = { token: refresh_token, at: Date.now(), result };
+      return result;
+    })
+    .finally(() => {
+      if (refreshInFlight?.promise === promise) refreshInFlight = null;
+    });
+  refreshInFlight = { token: refresh_token, promise };
+  return promise;
 }
 
 export function decodeIdToken(id_token: string): KoringUser {
@@ -286,9 +322,8 @@ export async function validateKoringAuth(): Promise<KoringAuthValidation> {
     return { status: 'expired', message: '尚未登录 Koring Account' };
   }
   try {
-    const tokenRes = await refreshAccessToken(stored.refresh_token);
-    const user = saveKoringAuth(tokenRes);
-    return { status: 'ok', user };
+    const tokenRes = await refreshAndSaveKoringAuth(stored.refresh_token);
+    return { status: 'ok', user: decodeIdToken(tokenRes.id_token) };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // OAuth 语义错误才算「登录过期」；其余按临时错误处理

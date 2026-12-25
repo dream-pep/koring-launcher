@@ -23,7 +23,7 @@ const LOADER_OPTIONS = [
   { value: "fabric", label: "Fabric" },
   { value: "forge", label: "Forge" },
   { value: "quilt", label: "Quilt" },
-  { value: "neoforged", label: "NeoForge" },
+  { value: "neoforge", label: "NeoForge" },
 ];
 
 const RESOURCE_META: Record<

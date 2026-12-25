@@ -34,6 +34,7 @@ import {
   resolveInstanceDataDir,
   repairInstance,
   type InstanceRuntime,
+  neoForgeProjectFor,
 } from './instance';
 import { resolveGamePath } from './paths';
 import { installContent, type ContentInstallResult } from './content-install';
@@ -470,7 +471,7 @@ executorRegistry.set('install', (rawParams, hooks) => {
     if (runtime.neoForged) {
       hooks.log('info', `安装 NeoForge ${runtime.neoForged}...`);
       await this.yield(
-        installNeoForgedTask('neoforge', runtime.neoForged, instancePath, {
+        installNeoForgedTask(neoForgeProjectFor(runtime.minecraft), runtime.neoForged, instancePath, {
           mavenHost: source.mavenHost,
         }).setName('neoforge'),
       );

@@ -1,5 +1,9 @@
 import electron from 'electron';
+import { MAIN_WINDOW_IPC_NAMESPACES, isAllowedIpcChannel } from './shared/ipc-channels';
 const { contextBridge, ipcRenderer } = electron;
+
+/** 通用 invoke / on / send 只放行本窗口用得到的通道 */
+const allowed = (channel: unknown): channel is string => isAllowedIpcChannel(channel, MAIN_WINDOW_IPC_NAMESPACES);
 
 // 按当前窗口实际像素需求计算壁纸长边上限（含高分屏余量），
 // 主进程据此把大图压到「屏幕可见」尺寸后落盘（配置只存文件路径，不存 BASE64）。
@@ -13,16 +17,20 @@ function computeMaxEdge(): number {
 contextBridge.exposeInMainWorld('electronAPI', {
   // Generic IPC
   invoke: (channel: string, ...args: unknown[]) =>
-    ipcRenderer.invoke(channel, ...args),
+    allowed(channel)
+      ? ipcRenderer.invoke(channel, ...args)
+      : Promise.reject(new Error(`不允许的 IPC 通道：${String(channel)}`)),
 
   on: (channel: string, callback: (...args: unknown[]) => void) => {
+    if (!allowed(channel)) return () => {};
     const handler = (_event: Electron.IpcRendererEvent, ...args: unknown[]) => callback(...args);
     ipcRenderer.on(channel, handler);
     return () => ipcRenderer.removeListener(channel, handler);
   },
 
-  send: (channel: string, ...args: unknown[]) =>
-    ipcRenderer.send(channel, ...args),
+  send: (channel: string, ...args: unknown[]) => {
+    if (allowed(channel)) ipcRenderer.send(channel, ...args);
+  },
 
   // Window controls
   minimize: () => ipcRenderer.invoke('window:minimize'),

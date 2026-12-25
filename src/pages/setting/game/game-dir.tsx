@@ -240,9 +240,12 @@ export function GameDirSetting() {
 
   const handleRemoveDir = useCallback(
     (target: string) => {
-      setGame({ gameDirs: (gameDirs || []).filter((d) => d !== target) });
+      setGame({
+        gameDirs: (gameDirs || []).filter((d) => d !== target),
+        ...(dirAliases?.[target] ? { dirAliases: { ...dirAliases, [target]: "" } } : {}),
+      });
     },
-    [gameDirs, setGame]
+    [gameDirs, dirAliases, setGame]
   );
 
   const handleSetAsMain = useCallback(
@@ -259,8 +262,8 @@ export function GameDirSetting() {
     (target: string, value: string) => {
       const next: Record<string, string> = { ...(dirAliases || {}) };
       const trimmed = value.trim();
-      if (trimmed) next[target] = trimmed;
-      else delete next[target];
+      // 主进程按深合并保存配置，删掉的键会被旧值补回，所以清空要写空字符串
+      next[target] = trimmed;
       setGame({ dirAliases: next });
       setRenaming(null);
       setRenameValue("");

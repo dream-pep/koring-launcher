@@ -403,7 +403,31 @@ export function createInstance(
   if (exists(instancePath)) {
     throw new Error(`已存在同名实例：${name}`);
   }
+  writeNewInstance(instancePath, name, runtime, options);
+  return getInstanceInfo(name, gamePath);
+}
 
+/** 建实例子目录并写 instance.json（调用方负责名字校验与「目标不存在」检查；目录可以已经存在） */
+function writeNewInstance(
+  instancePath: string,
+  name: string,
+  runtime: InstanceRuntime,
+  options?: Partial<
+    Pick<
+      InstanceConfig,
+      | 'author'
+      | 'description'
+      | 'java'
+      | 'minMemory'
+      | 'maxMemory'
+      | 'vmOptions'
+      | 'mcOptions'
+      | 'launchVersion'
+      | 'resourcePath'
+      | 'importMode'
+    >
+  >
+): void {
   fs.mkdirSync(instancePath, { recursive: true });
   for (const dir of INSTANCE_SUBDIRS) {
     fs.mkdirSync(path.join(instancePath, dir), { recursive: true });
@@ -429,8 +453,6 @@ export function createInstance(
     playtime: 0,
   };
   fs.writeFileSync(getInstanceConfigPath(instancePath), JSON.stringify(config, null, 2), 'utf-8');
-
-  return getInstanceInfo(name, gamePath);
 }
 
 export function listInstances(gamePath: string): InstanceInfo[] {
@@ -703,7 +725,11 @@ async function resolveLoaderVersion(
   const fetchImpl = source.kind === 'bmclapi' ? mirrorFetch : undefined;
 
   try {
-    if (key === 'forge' || key === 'neoForged') {
+    if (key === 'neoForged') {
+      const [newest] = await getNeoForgeVersionList(mcVersion);
+      return newest || requested;
+    }
+    if (key === 'forge') {
       const list = await xmclGetForgeVersionList({ minecraft: mcVersion });
       const preferred =
         list.versions.find((entry) => entry.type === 'recommended') ||
@@ -752,7 +778,7 @@ async function installLoaders(
   if (runtime.neoForged) {
     report('installing-neoforged', `正在安装 NeoForge ${runtime.neoForged}…`);
     const version = await resolveLoaderVersion('neoForged', runtime.neoForged, runtime.minecraft, source);
-    await installNeoForged('neoforge', version, target, { ...options, java: javaPath });
+    await installNeoForged(neoForgeProjectFor(runtime.minecraft), version, target, { ...options, java: javaPath });
     resolvedRuntime.neoForged = version;
   }
 
@@ -1072,7 +1098,7 @@ function compareVersionDesc(a: string, b: string): number {
  * - 1.20.1 及更早 → `net.neoforged:forge`，版本形如 47.x.x
  * - 1.20.2+ → `net.neoforged:neoforge`，版本形如 `<minor>.<patch>.x`（1.20.4 → 20.4.x）
  */
-function neoForgeArtifactFor(mcVersion: string): { artifact: string; prefix: string } | null {
+function neoForgeArtifactFor(mcVersion: string): { artifact: string; prefixes: string[] } | null {
   const match = /^1\.(\d+)(?:\.(\d+))?$/.exec(mcVersion.trim());
   if (!match) return null;
 
@@ -1080,9 +1106,15 @@ function neoForgeArtifactFor(mcVersion: string): { artifact: string; prefix: str
   const patch = Number(match[2] ?? 0);
 
   if (minor < 20 || (minor === 20 && patch <= 1)) {
-    return { artifact: 'net/neoforged/forge', prefix: '47.' };
+    // 1.20.1 的版本号带 MC 前缀（1.20.1-47.1.x），两种写法都认
+    return { artifact: 'net/neoforged/forge', prefixes: ['47.', '1.20.1-47.'] };
   }
-  return { artifact: 'net/neoforged/neoforge', prefix: `${minor}.${patch}.` };
+  return { artifact: 'net/neoforged/neoforge', prefixes: [`${minor}.${patch}.`] };
+}
+
+/** 安装器要的 NeoForge 项目名：1.20.1 及更早是 `forge`，之后是 `neoforge` */
+export function neoForgeProjectFor(mcVersion: string): 'forge' | 'neoforge' {
+  return neoForgeArtifactFor(mcVersion)?.artifact.endsWith('/forge') ? 'forge' : 'neoforge';
 }
 
 /**
@@ -1100,7 +1132,9 @@ export async function getNeoForgeVersionList(mcVersion?: string): Promise<string
   if (!target) return [];
 
   const all = await fetchMavenVersions(target.artifact);
-  return all.filter((version) => version.startsWith(target.prefix)).sort(compareVersionDesc);
+  return all
+    .filter((version) => target.prefixes.some((prefix) => version.startsWith(prefix)))
+    .sort((a, b) => compareVersionDesc(a.replace(/^1\.20\.1-/, ''), b.replace(/^1\.20\.1-/, '')));
 }
 
 // ==================== 加载器目录（安装表单元数据） ====================
@@ -1222,38 +1256,63 @@ export async function importExistingInstance(
   }
 
   const mode: ImportMode = options?.mode ?? 'reference';
+  assertValidInstanceName(name);
   const instancePath = path.join(gamePath, 'instances', name);
   if (exists(instancePath)) {
     throw new Error(`Instance already exists: ${name}`);
   }
 
-  let resourcePath: string | undefined = sourceGamePath;
-  if (mode === 'copy') {
-    const targetVersionsDir = path.join(instancePath, 'versions');
-    fs.mkdirSync(targetVersionsDir, { recursive: true });
-    for (const id of chain.chain) {
-      copyVersionDir(sourceVersionsDir, targetVersionsDir, id);
+  // copy 模式要先把版本复制进实例目录，所以不能走 createInstance（它要求目录不存在）；
+  // 中途任何一步失败都清掉本次新建的目录，避免留下列表里看不见、又占着名字的残目录
+  try {
+    let resourcePath: string | undefined = sourceGamePath;
+    if (mode === 'copy') {
+      const targetVersionsDir = path.join(instancePath, 'versions');
+      fs.mkdirSync(targetVersionsDir, { recursive: true });
+      for (const id of chain.chain) {
+        copyVersionDir(sourceVersionsDir, targetVersionsDir, id);
+      }
+
+      const linkedLibraries = linkDirectory(
+        path.join(sourceGamePath, 'libraries'),
+        path.join(instancePath, 'libraries')
+      );
+      const linkedAssets = linkDirectory(path.join(sourceGamePath, 'assets'), path.join(instancePath, 'assets'));
+      resourcePath = linkedLibraries && linkedAssets ? undefined : sourceGamePath;
     }
 
-    const linkedLibraries = linkDirectory(
-      path.join(sourceGamePath, 'libraries'),
-      path.join(instancePath, 'libraries')
-    );
-    const linkedAssets = linkDirectory(path.join(sourceGamePath, 'assets'), path.join(instancePath, 'assets'));
-    resourcePath = linkedLibraries && linkedAssets ? undefined : sourceGamePath;
+    writeNewInstance(instancePath, name, runtime, {
+      description: options?.description ?? `从 ${sourceGamePath} 导入的 ${versionId}`,
+      java: options?.java,
+      minMemory: options?.minMemory,
+      maxMemory: options?.maxMemory,
+      launchVersion: versionId,
+      resourcePath,
+      importMode: mode,
+    });
+  } catch (e) {
+    removeHalfImportedInstance(instancePath);
+    throw e;
   }
 
-  createInstance(name, gamePath, runtime, {
-    description: options?.description ?? `从 ${sourceGamePath} 导入的 ${versionId}`,
-    java: options?.java,
-    minMemory: options?.minMemory,
-    maxMemory: options?.maxMemory,
-    launchVersion: versionId,
-    resourcePath,
-    importMode: mode,
-  });
-
   return getInstanceInfo(name, gamePath);
+}
+
+/** 清掉导入失败的实例目录；libraries / assets 可能是指向源目录的链接，先断开链接，绝不跟随进源目录 */
+function removeHalfImportedInstance(instancePath: string): void {
+  for (const dir of ['libraries', 'assets']) {
+    const target = path.join(instancePath, dir);
+    try {
+      if (fs.lstatSync(target).isSymbolicLink()) fs.unlinkSync(target);
+    } catch {
+      // 不存在或已删
+    }
+  }
+  try {
+    fs.rmSync(instancePath, { recursive: true, force: true });
+  } catch {
+    // 清理失败不掩盖原始错误
+  }
 }
 
 // ==================== 实例图标 ====================

@@ -1,7 +1,8 @@
 import electron from 'electron';
 import path from 'path';
+import { openExternalSafely } from '../security';
 
-const { ipcMain, dialog, shell } = electron;
+const { ipcMain, dialog } = electron;
 
 const isDev = !electron.app.isPackaged;
 
@@ -100,9 +101,11 @@ export function registerWindowHandlers(win: WinRef) {
     return { success: true, data: { srcPath, ext } };
   });
 
-  // Open external URL in system browser
-  ipcMain.handle('shell:openExternal', async (_event, url: string) => {
-    await shell.openExternal(url);
+  // 用系统浏览器打开外部链接：只放行 https，其它协议（file:、自定义协议等）直接拒绝
+  ipcMain.handle('shell:openExternal', async (_event, url: unknown) => {
+    if (!(await openExternalSafely(url))) {
+      throw new Error('只能打开 https 链接');
+    }
   });
 
   // Folder dialog — select a directory（同样返回 { success, data }，供 ipcInvoke 读取）

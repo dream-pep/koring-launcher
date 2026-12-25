@@ -32,6 +32,8 @@ interface ModsState {
   pageSize: number;
   hasMore: boolean;
   modVersions: ModVersionResult[];
+  /** modVersions 属于哪个项目（快速切换项目时，用来丢弃上一个项目晚到的版本列表） */
+  versionsProjectId: string | null;
   loading: boolean;
   installing: boolean;
   error: string | null;
@@ -53,6 +55,9 @@ interface ModsState {
   clear: () => void;
 }
 
+/** getVersions 的请求序号：只采用最后一次请求的结果 */
+let versionsRequest = 0;
+
 export const useModsStore = create<ModsState>((set, get) => ({
   searchResults: [],
   total: 0,
@@ -60,6 +65,7 @@ export const useModsStore = create<ModsState>((set, get) => ({
   pageSize: 12,
   hasMore: false,
   modVersions: [],
+  versionsProjectId: null,
   loading: false,
   installing: false,
   error: null,
@@ -98,11 +104,15 @@ export const useModsStore = create<ModsState>((set, get) => ({
   },
 
   getVersions: async (projectId, gameVersion?, loader?, source = "modrinth") => {
-    set({ loading: true, error: null, modVersions: [] });
+    const request = ++versionsRequest;
+    set({ loading: true, error: null, modVersions: [], versionsProjectId: projectId });
     try {
       const versions = await getModVersions(projectId, gameVersion, loader, source);
+      // 期间又发起了新的请求（换了项目或筛选）：这份结果已经过期，丢弃
+      if (request !== versionsRequest) return;
       set({ modVersions: versions, loading: false });
     } catch (e: any) {
+      if (request !== versionsRequest) return;
       set({ error: e.message, loading: false });
     }
   },
@@ -125,6 +135,7 @@ export const useModsStore = create<ModsState>((set, get) => ({
       total: 0,
       currentPage: 1,
       hasMore: false,
-          modVersions: [],
+      modVersions: [],
+      versionsProjectId: null,
     }),
 }));

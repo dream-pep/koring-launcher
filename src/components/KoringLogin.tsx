@@ -23,7 +23,9 @@ export function KoringLogin({ onLoginSuccess }: KoringLoginProps) {
   const [verifyUriComplete, setVerifyUriComplete] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 每次开始 / 取消登录流程都会加一；异步回调发现编号变了就作废，不再改界面 */
+  const sessionRef = useRef(0);
   /** 已自动打开过的授权链接，避免重复拉起浏览器（StrictMode 双挂载 / 重复渲染） */
   const autoOpenedRef = useRef("");
   const setUser = useKoringAuthStore((s) => s.setUser);
@@ -39,84 +41,86 @@ export function KoringLogin({ onLoginSuccess }: KoringLoginProps) {
     window.electronAPI?.openExternal(url);
   }, []);
 
+  /** 停止轮询并作废进行中的请求（卸载、重试时调用） */
   const cleanup = useCallback(() => {
+    sessionRef.current += 1;
     if (pollRef.current) {
-      clearInterval(pollRef.current);
+      clearTimeout(pollRef.current);
       pollRef.current = null;
     }
   }, []);
 
   useEffect(() => cleanup, [cleanup]);
 
-  // Auto-start on mount（设备服务关闭时不请求设备码、不轮询）
-  useEffect(() => {
-    if (!deviceEnabled) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await requestDeviceCode();
-        if (cancelled) return;
-        setUserCode(res.user_code);
-        setVerifyUri(res.verification_uri);
-        setVerifyUriComplete(res.verification_uri_complete);
-        setStep("scan");
-        autoOpenVerify(res.verification_uri_complete || res.verification_uri);
-        startPolling(res.device_code, res.expires_in, cancelled);
-      } catch (e: any) {
-        if (!cancelled) {
-          setError(e.message || "请求设备码失败");
-          setStep("error");
-        }
-      }
-    })();
-    return () => { cancelled = true; cleanup(); };
-  }, [deviceEnabled]);
-
-  const startPolling = (deviceCode: string, expires: number, cancelled: boolean) => {
+  /**
+   * 串行轮询：上一次请求返回后才排下一次，慢网络下不会叠请求；
+   * 服务端回 slow_down 时按 RFC 8628 把间隔加 5 秒。
+   */
+  const startPolling = (deviceCode: string, expires: number, interval: number | undefined, session: number) => {
     setStep("polling");
-    const startTime = Date.now();
-    pollRef.current = setInterval(async () => {
-      if (cancelled) { cleanup(); return; }
-      if (Date.now() - startTime > expires * 1000) {
-        cleanup();
+    const deadline = Date.now() + expires * 1000;
+    let delay = Math.max(5, interval ?? 5) * 1000;
+    const tick = async () => {
+      pollRef.current = null;
+      if (session !== sessionRef.current) return;
+      if (Date.now() > deadline) {
         setError("二维码已过期，请重新获取");
         setStep("error");
         return;
       }
       try {
         const result = await pollForToken(deviceCode);
-        if (cancelled) return;
-        cleanup();
+        if (session !== sessionRef.current) return;
         setUser(result.user);
         setStep("success");
         onLoginSuccess?.(result.user);
+        return;
       } catch (e: any) {
-        if (e.message !== "authorization_pending" && e.message !== "slow_down") {
-          if (!cancelled) {
-            cleanup();
-            setError(e.message || "验证失败");
-            setStep("error");
-          }
+        if (session !== sessionRef.current) return;
+        if (e.message === "slow_down") {
+          delay += 5000;
+        } else if (e.message !== "authorization_pending") {
+          setError(e.message || "验证失败");
+          setStep("error");
+          return;
         }
       }
-    }, 5000);
+      pollRef.current = setTimeout(tick, delay);
+    };
+    pollRef.current = setTimeout(tick, delay);
   };
 
-  const retry = async () => {
+  /** 申请设备码并开始轮询；会先取消上一轮（重试、重新挂载都走这里） */
+  const begin = async () => {
+    cleanup();
+    const session = sessionRef.current;
     setStep("loading");
     setError("");
     try {
       const res = await requestDeviceCode();
+      if (session !== sessionRef.current) return;
       setUserCode(res.user_code);
       setVerifyUri(res.verification_uri);
       setVerifyUriComplete(res.verification_uri_complete);
       setStep("scan");
       autoOpenVerify(res.verification_uri_complete || res.verification_uri);
-      startPolling(res.device_code, res.expires_in, false);
+      startPolling(res.device_code, res.expires_in, res.interval, session);
     } catch (e: any) {
+      if (session !== sessionRef.current) return;
       setError(e.message || "请求设备码失败");
       setStep("error");
     }
+  };
+
+  // Auto-start on mount（设备服务关闭时不请求设备码、不轮询）
+  useEffect(() => {
+    if (!deviceEnabled) return;
+    void begin();
+    return cleanup;
+  }, [deviceEnabled]);
+
+  const retry = () => {
+    void begin();
   };
 
   const copyCode = () => {
