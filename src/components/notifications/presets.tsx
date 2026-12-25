@@ -17,6 +17,7 @@ import type {
   NotificationMediaRef,
 } from "@/api/launcher-api";
 import { resolveRemoteImage } from "@/api/image";
+import { LiquidProgressIcon, type LiquidTone } from "./liquid-icon";
 
 /**
  * 通知 v2 的 preset 目录（与 koring-account/lib/validations 中的 id 保持一致）。
@@ -127,23 +128,48 @@ export function useProxiedImage(source: string | null | undefined, maxEdge: numb
   return url;
 }
 
-/** 图标：preset 用内置 lucide 图标；URL 走图片代理 */
+/**
+ * 图标：preset 用内置 lucide 图标；URL 走图片代理。
+ * 带确定进度（progressPercent）时图标固定不动，容器内液体随进度涨上来。
+ */
 export function NotificationIconView({
   media,
   category,
   className,
+  progressPercent,
+  liquidTone = "primary",
 }: {
   media: NotificationMediaRef | null;
   category: NotificationCategory;
   className?: string;
+  progressPercent?: number | null;
+  liquidTone?: LiquidTone;
 }) {
   const url = useProxiedImage(media?.type === "url" ? media.value : null, 128);
   const Icon = presetIconOf(media, category);
+  const percent = typeof progressPercent === "number" ? progressPercent : undefined;
   if (media?.type === "url" && url) {
     return (
-      <span className={`block overflow-hidden ${className ?? "h-9 w-9 rounded-lg"}`}>
+      <span className={`relative block overflow-hidden ${className ?? "h-9 w-9 rounded-lg"}`}>
         <img src={url} alt="" className="h-full w-full object-cover" />
+        {percent !== undefined ? (
+          <span
+            className="absolute inset-x-0 bottom-0 bg-primary/45 transition-[height] duration-500 ease-out"
+            style={{ height: `${Math.max(0, Math.min(100, percent))}%` }}
+          />
+        ) : null}
       </span>
+    );
+  }
+  if (percent !== undefined) {
+    return (
+      <LiquidProgressIcon
+        Icon={Icon}
+        percent={percent}
+        tone={liquidTone}
+        className={className ?? "h-9 w-9 rounded-lg"}
+        iconClassName="h-[55%] w-[55%]"
+      />
     );
   }
   return (

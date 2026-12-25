@@ -61,6 +61,11 @@ import {
   NotificationIconView,
 } from "@/components/notifications/presets";
 import { runNotificationAction } from "@/lib/notification-actions";
+import { formatNotificationTime } from "@/lib/format-notification-time";
+import {
+  LiquidProgressIcon,
+  type LiquidTone,
+} from "@/components/notifications/liquid-icon";
 import { refreshNotifications } from "@/lib/refresh-notifications";
 import { useRouteStore } from "@/stores/routeStore";
 import { useA11yStore } from "@/stores/a11yStore";
@@ -174,24 +179,17 @@ const SWIPE_CARD_GAP = 10;
 const FULL_SWIPE_RATIO = 0.55;
 
 /**
- * 左滑操作块同样用 shadcn Button：中性 secondary、主动作 default、
- * 危险 destructive 并覆盖成 iOS 式实心红（滑到底拉伸时也保持红色）、
- * 暂停琥珀覆盖。覆盖类经 cn/tailwind-merge 压过 variant 的同类样式。
+ * 左滑操作块用 shadcn Button 承载，表面是与卡片同一套磨砂玻璃
+ * （index.css 的 .swipe-glass-*：半透明色调 + backdrop blur）：
+ * 已读中性玻璃、移除红色玻璃、主动作主色玻璃、暂停琥珀玻璃。
+ * variant 用 ghost 只借按钮的交互/焦点样式，背景由玻璃类给；
+ * 滑到底拉伸时类不变，玻璃质感保持。
  */
-const SWIPE_TONE_VARIANT: Record<
-  SwipeAction["tone"],
-  { variant: "default" | "secondary" | "destructive"; className?: string }
-> = {
-  neutral: { variant: "secondary" },
-  danger: {
-    variant: "destructive",
-    className: "bg-red-500 text-white hover:bg-red-600 dark:bg-red-500 dark:hover:bg-red-600",
-  },
-  primary: { variant: "default" },
-  amber: {
-    variant: "secondary",
-    className: "bg-amber-500 text-white hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-600",
-  },
+const SWIPE_TONE_CLASS: Record<SwipeAction["tone"], string> = {
+  neutral: "swipe-glass swipe-glass-neutral",
+  danger: "swipe-glass swipe-glass-danger",
+  primary: "swipe-glass swipe-glass-primary",
+  amber: "swipe-glass swipe-glass-amber",
 };
 
 /**
@@ -396,13 +394,12 @@ function SwipeRow({
           {actions.map((action, index) => {
             const isLast = index === actions.length - 1;
             const Icon = action.icon;
-            const tone = SWIPE_TONE_VARIANT[action.tone];
             return (
               <Button
                 key={action.key}
                 type="button"
                 size="xs"
-                variant={tone.variant}
+                variant="ghost"
                 data-swipe-action
                 aria-label={action.label}
                 onFocus={() => {
@@ -420,7 +417,7 @@ function SwipeRow({
                 }}
                 className={clsx(
                   "h-full cursor-pointer flex-col gap-0.5 rounded-[14px] px-0 text-[11px]",
-                  tone.className,
+                  SWIPE_TONE_CLASS[action.tone],
                 )}
                 style={{
                   width: SWIPE_ACTION_WIDTH + (isLast ? stretch : 0),
@@ -545,6 +542,7 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
               media={notice.icon}
               category={notice.category}
               className="h-7 w-7 shrink-0 rounded-lg"
+              progressPercent={notice.isProgress ? notice.progressPercent : undefined}
             />
           ) : null}
           <div className="min-w-0 flex-1">
@@ -559,7 +557,7 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
                 <span className="shrink-0 text-[10px] font-medium text-primary">未读</span>
               ) : null}
               <span className="shrink-0 text-[10px] text-muted-foreground/40">
-                {new Date(notice.notifiedAt).toLocaleDateString("zh-CN")}
+                {formatNotificationTime(notice.notifiedAt)}
               </span>
             </div>
             {displayedText ? (
@@ -627,20 +625,20 @@ const TASK_STATUS_LABELS: Record<Task["status"], string> = {
   interrupted: "已中断",
 };
 
-function taskIcon(task: Task): { Icon: typeof Check; className: string } {
+function taskIcon(task: Task): { Icon: typeof Check; tone: LiquidTone } {
   switch (task.status) {
     case "completed":
-      return { Icon: Check, className: "bg-emerald-500/15 text-emerald-500" };
+      return { Icon: Check, tone: "emerald" };
     case "failed":
-      return { Icon: AlertCircle, className: "bg-red-500/15 text-red-500" };
+      return { Icon: AlertCircle, tone: "red" };
     case "cancelled":
-      return { Icon: Ban, className: "bg-muted/60 text-muted-foreground" };
+      return { Icon: Ban, tone: "muted" };
     case "interrupted":
-      return { Icon: AlertTriangle, className: "bg-amber-500/15 text-amber-500" };
+      return { Icon: AlertTriangle, tone: "amber" };
     case "paused":
-      return { Icon: Pause, className: "bg-amber-500/15 text-amber-500" };
+      return { Icon: Pause, tone: "amber" };
     case "pending":
-      return { Icon: Clock, className: "bg-muted/60 text-muted-foreground" };
+      return { Icon: Clock, tone: "muted" };
     default:
       break;
   }
@@ -653,7 +651,7 @@ function taskIcon(task: Task): { Icon: typeof Check; className: string } {
     sync: RefreshCw,
     custom: Sparkles,
   };
-  return { Icon: byType[task.type] ?? Sparkles, className: "bg-primary/10 text-primary" };
+  return { Icon: byType[task.type] ?? Sparkles, tone: "primary" };
 }
 
 function formatLogTime(ts: number): string {
@@ -703,7 +701,7 @@ function TaskNoticeRow({ task }: { task: Task }) {
     task.progress && task.progress.total > 0
       ? Math.max(0, Math.min(100, (task.progress.current / task.progress.total) * 100))
       : undefined;
-  const { Icon, className: iconClassName } = taskIcon(task);
+  const { Icon, tone: iconTone } = taskIcon(task);
   const time = task.finishedAt ?? task.startedAt ?? task.createdAt;
 
   const summaryParts = [
@@ -790,21 +788,21 @@ function TaskNoticeRow({ task }: { task: Task }) {
     >
     <div className="notice-surface overflow-hidden rounded-[14px] px-3.5 py-2.5">
       <div className="flex items-start gap-2">
-        <span
-          className={clsx(
-            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
-            iconClassName,
-          )}
-        >
-          <Icon className={clsx("h-4 w-4", isRunning && "animate-spin [animation-duration:2.5s]")} />
-        </span>
+        {/* 图标固定不动；进行中/已暂停且有确定进度时液体随进度涨上来 */}
+        <LiquidProgressIcon
+          Icon={Icon}
+          tone={iconTone}
+          percent={isRunning || isPaused ? progressPct : undefined}
+          className="h-7 w-7 rounded-lg"
+          iconClassName="h-4 w-4"
+        />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
               {task.title}
             </p>
             <span className="shrink-0 text-[10px] text-muted-foreground/40">
-              {new Date(time).toLocaleDateString("zh-CN")}
+              {formatNotificationTime(time)}
             </span>
           </div>
           <p className="mt-1 line-clamp-2 break-all text-[12px] leading-relaxed text-muted-foreground/80">
@@ -900,14 +898,14 @@ function UpdateDownloadRow() {
   return (
     <div className="notice-surface rounded-[14px] px-3.5 py-2.5">
       <div className="flex items-start gap-2">
-        <span
-          className={clsx(
-            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg",
-            installed ? "bg-emerald-500/15 text-emerald-500" : "bg-primary/10 text-primary",
-          )}
-        >
-          {installed ? <CheckCircle2 className="h-4 w-4" /> : <RefreshCw className="h-4 w-4" />}
-        </span>
+        {/* 图标固定不动，液体随下载进度涨满；下载完成为满格绿色 */}
+        <LiquidProgressIcon
+          Icon={installed ? CheckCircle2 : RefreshCw}
+          tone={installed ? "emerald" : "primary"}
+          percent={percent}
+          className="h-7 w-7 rounded-lg"
+          iconClassName="h-4 w-4"
+        />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-medium text-foreground">
             {installed ? "更新已下载" : "正在下载更新"}

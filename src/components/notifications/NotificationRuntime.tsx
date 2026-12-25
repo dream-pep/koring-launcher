@@ -264,6 +264,7 @@ export function NotificationRuntime() {
               media={active.icon}
               category={active.category}
               className="h-10 w-10 shrink-0 rounded-xl"
+              progressPercent={active.isProgress ? active.progressPercent : undefined}
             />
           ) : null}
           <div className="min-w-0 flex-1">
