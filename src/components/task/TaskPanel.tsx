@@ -166,7 +166,10 @@ const SwipeOpenContext = createContext<{
 
 /** 左滑操作块宽度：克制的窄块（iOS 比例），不要又宽又高喧宾夺主 */
 const SWIPE_ACTION_WIDTH = 54;
-const SWIPE_ACTION_GAP = 6;
+/** 操作按钮之间的间距 */
+const SWIPE_ACTION_GAP = 8;
+/** 卡片右边缘与第一个操作按钮之间的间隙：露出时不要贴着卡片 */
+const SWIPE_CARD_GAP = 10;
 /** 滑过卡宽这个比例松手 = 滑到底，直接执行删除（仅可删除项） */
 const FULL_SWIPE_RATIO = 0.55;
 
@@ -213,9 +216,13 @@ function SwipeRow({
   const { openId, setOpenId } = useContext(SwipeOpenContext);
   const reduceMotion = useA11yStore((s) => s.reduceMotion);
   const open = openId === id;
+  // 露出宽度含卡片与第一个按钮之间的间隙：吸附停住时两者不贴着；
+  // 滑过露出宽度后危险按钮拉伸，间隙保持不变（见下方 stretch 计算）
   const revealWidth =
     actions.length > 0
-      ? actions.length * SWIPE_ACTION_WIDTH + (actions.length - 1) * SWIPE_ACTION_GAP
+      ? SWIPE_CARD_GAP +
+        actions.length * SWIPE_ACTION_WIDTH +
+        (actions.length - 1) * SWIPE_ACTION_GAP
       : 0;
 
   const [offset, setOffset] = useState(0);
@@ -1241,26 +1248,26 @@ export function TaskPanel() {
             <AnimatePresence initial={false}>
               {unreadCount > 0 && (
                 <m.span
-                  key="unread-badge"
-                  initial={{ opacity: 0, scale: 0.85 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.85 }}
+                  key="unread-count"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
                   transition={blockTransition}
-                  className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-primary"
+                  className="text-[11px] tabular-nums text-muted-foreground"
                 >
-                  {unreadCount} 未读
+                  {unreadCount}未读
                 </m.span>
               )}
               {activeTasks.length > 0 && (
                 <m.span
-                  key="active-badge"
-                  initial={{ opacity: 0, scale: 0.85 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.85 }}
+                  key="active-count"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
                   transition={blockTransition}
-                  className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-primary"
+                  className="text-[11px] tabular-nums text-muted-foreground"
                 >
-                  {activeTasks.length} 进行中
+                  {activeTasks.length}进行中
                 </m.span>
               )}
             </AnimatePresence>
@@ -1277,14 +1284,14 @@ export function TaskPanel() {
                 transition={blockTransition}
               >
                 <Button
-                  variant="secondary"
-                  size="xs"
+                  variant="ghost"
+                  size="icon-sm"
                   onClick={markAllRead}
                   title="全部标为已读"
-                  className="cursor-pointer"
+                  aria-label="全部标为已读"
+                  className="cursor-pointer text-muted-foreground hover:text-foreground"
                 >
-                  <CheckCheck className="size-3" />
-                  全部已读
+                  <CheckCheck className="size-4" />
                 </Button>
               </m.div>
             )}
@@ -1297,14 +1304,14 @@ export function TaskPanel() {
                 transition={blockTransition}
               >
                 <Button
-                  variant="secondary"
-                  size="xs"
+                  variant="ghost"
+                  size="icon-sm"
                   onClick={handleClearAll}
                   title="清空历史任务"
-                  className="cursor-pointer hover:text-destructive"
+                  aria-label="清空历史任务"
+                  className="cursor-pointer text-muted-foreground hover:text-destructive"
                 >
-                  <Trash2 className="size-3" />
-                  清空
+                  <Trash2 className="size-4" />
                 </Button>
               </m.div>
             )}
