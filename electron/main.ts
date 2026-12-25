@@ -17,7 +17,7 @@ import { registerWindowHandlers } from './handlers/window';
 import { registerCrashHandlers, setupCrashListeners, testCrashDialog } from './handlers/crash-monitor';
 import { registerKoringAuthHandlers } from './handlers/koring-auth';
 import { registerLauncherApiHandlers } from './handlers/launcher-api';
-import { startupCheck, startDeviceHeartbeat, stopDeviceHeartbeat } from './core/launcher-api';
+import { startupCheck, startDeviceHeartbeat, stopDeviceHeartbeat, bindDeviceToAccount } from './core/launcher-api';
 import { isKoringDeviceServiceEnabled } from './core/koring-device';
 import { migrateAccountStorage } from './core/account-migration';
 import { registerJavaHandlers } from './handlers/java';
@@ -350,7 +350,14 @@ app.whenReady().then(() => {
           `开发者模式=${r.device.data?.developer_mode ? '开' : '关'}`,
       ),
     )
-    .catch((e) => log.warn(`[launcher-api] 启动校验异常：${String(e)}`));
+    .catch((e) => log.warn(`[launcher-api] 启动校验异常：${String(e)}`))
+    // 已登录 Koring Account 时，每次启动提交一次设备绑定：
+    // 设备已被其他账号绑定 / 网络失败都只记日志，不提示用户
+    .finally(() => {
+      void bindDeviceToAccount().catch((e) =>
+        log.warn(`[launcher-api] 设备绑定异常：${String(e)}`),
+      );
+    });
 
   // 设备心跳：进程存活期间每 2 分钟 POST /device/report 上报一次本机信息
   // （保持 last_seen_at/report_count 新鲜；结果会广播给渲染端同步设备状态）

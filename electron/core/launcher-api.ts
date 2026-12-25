@@ -302,12 +302,88 @@ export async function collectDeviceReportPayload(uuid: string): Promise<DeviceRe
 }
 
 /** 上报本机信息（upsert，顺带完成登记）；响应体就是最新设备状态 */
-export async function deviceReport(uuid: string): Promise<DeviceStatusData> {
+export async function deviceReport(
+  uuid: string,
+  options: { bearer?: string } = {},
+): Promise<DeviceStatusData> {
   const payload = await collectDeviceReportPayload(uuid);
   log.info(`[launcher-api] 上报设备 uuid=${uuid} source=${(await getSmbiosUuid()).source} os=${payload.os ?? '-'}`);
-  const status = await request<DeviceStatusData>('/api/v1/device/report', { method: 'POST', body: payload });
+  const status = await request<DeviceStatusData>('/api/v1/device/report', {
+    method: 'POST',
+    body: payload,
+    bearer: options.bearer,
+  });
   rememberDeviceStatus(status);
   return status;
+}
+
+// ==================== 设备绑定账号 ====================
+
+/** 设备绑定结果（仅用于日志，不向 UI 暴露、不做任何提示） */
+export interface DeviceBindResult {
+  /** skipped=未登录；bound=已绑定当前账号；conflict=已被其他账号绑定；failed=请求失败 */
+  status: 'skipped' | 'bound' | 'conflict' | 'failed';
+  /** 冲突/失败时的服务端错误码或原因（仅日志用） */
+  detail?: string;
+}
+
+/** access_token 剩余不足 1 分钟就先刷新，避免绑定请求带着过期令牌 */
+const BIND_TOKEN_SKEW_MS = 60 * 1000;
+
+/**
+ * 把本机绑定到当前登录的 Koring Account。
+ *
+ * 复用 `POST /device/report` 并带上用户 access_token，由服务端按登录用户完成绑定
+ * （不新增接口）。调用时机：main.ts 每次启动一次、koring-auth 登录完成后一次。
+ *
+ * 失败策略：**全程静默**。设备已被其他账号绑定属于正常状态（多人共用一台机器），
+ * 只记 info；网络/服务异常记 warn。不弹窗、不阻断启动与登录。
+ */
+export async function bindDeviceToAccount(): Promise<DeviceBindResult> {
+  const auth = readKoringAuth();
+  if (!auth?.user?.sub) return { status: 'skipped' };
+
+  const { uuid } = await getSmbiosUuid();
+  if (!uuid) {
+    log.warn('[launcher-api] 设备绑定跳过：无法识别本机设备');
+    return { status: 'failed', detail: 'device_uuid_unavailable' };
+  }
+
+  let token = auth.access_token;
+  if (!token || auth.expires_at - Date.now() < BIND_TOKEN_SKEW_MS) {
+    try {
+      const fresh = await refreshAccessToken(auth.refresh_token);
+      saveKoringAuth(fresh);
+      token = fresh.access_token;
+    } catch (e) {
+      log.warn(`[launcher-api] 设备绑定跳过：刷新登录令牌失败（${toErrorText(e)}）`);
+      return { status: 'failed', detail: 'token_refresh_failed' };
+    }
+  }
+
+  try {
+    const status = await deviceReport(uuid, { bearer: token });
+    const bound = status.bound_user ?? null;
+    // 服务端未返回绑定人时按成功处理；返回了绑定人但不是当前账号 → 判定为被其他账号占用
+    if (bound?.uuid && bound.uuid !== auth.user.sub && bound.uuid !== uuid) {
+      log.info('[launcher-api] 设备已绑定其他 Koring 账号，忽略本次绑定（不提示用户）');
+      return { status: 'conflict', detail: 'bound_to_other_user' };
+    }
+    log.info(`[launcher-api] 设备已绑定当前 Koring 账号 uuid=${uuid}`);
+    return { status: 'bound' };
+  } catch (e) {
+    // 兼容三种冲突表现：HTTP 409、error.code 含 bound/conflict 等、以及其它客户端拒绝
+    const code = e instanceof LauncherApiError ? e.code : '';
+    const httpStatus = e instanceof LauncherApiError ? e.httpStatus : undefined;
+    if (httpStatus === 409 || /bound|conflict|already|occupied|taken/i.test(code)) {
+      log.info(
+        `[launcher-api] 设备已被其他账号绑定（code=${code || '-'} status=${httpStatus ?? '-'}），忽略（不提示用户）`,
+      );
+      return { status: 'conflict', detail: code || `http_${httpStatus}` };
+    }
+    log.warn(`[launcher-api] 设备绑定失败（忽略）：${toErrorText(e)}`);
+    return { status: 'failed', detail: toErrorText(e) };
+  }
 }
 
 /** 设备维度通知（启动检查 / 设备校验时查询；与 status/report 响应内的通知合并去重） */

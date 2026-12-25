@@ -13,6 +13,7 @@ import {
   KORING_DEVICE_REQUIRED_MESSAGE,
   isKoringDeviceServiceEnabled,
 } from '../core/koring-device';
+import { bindDeviceToAccount } from '../core/launcher-api';
 import { createLogger } from '../core/logger';
 import { handleResult } from './ipc-result';
 
@@ -36,6 +37,10 @@ export function registerKoringAuthHandlers() {
       requireKoringDevice();
       const result = await pollForTokenOnce(deviceCode);
       const user = saveKoringAuth(result);
+      // 登录完成即提交一次设备绑定：已被其他账号绑定 / 网络失败都静默，不影响登录结果
+      void bindDeviceToAccount().catch((e) =>
+        log.warn(`[koring-auth] 设备绑定异常：${String(e)}`),
+      );
       return { success: true, data: { user }, error: null };
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
