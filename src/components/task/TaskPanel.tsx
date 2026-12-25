@@ -371,9 +371,12 @@ function SwipeRow({
     : children;
 
   return (
+    // 行本身不做 overflow 裁切：左滑时卡片可以溢出列表（滑进列表左右
+    // padding 区，像 iOS），横向裁切交给外层滚动区（贴面板内壁）+
+    // 面板 overflow-hidden，卡片左端在面板边缘被裁、不会伸到面板外。
     <div
       ref={wrapRef}
-      className="relative overflow-hidden rounded-[14px]"
+      className="relative"
       style={{ touchAction: "pan-y" }}
       onPointerDown={startDrag}
       onPointerMove={moveDrag}
@@ -1310,9 +1313,11 @@ export function TaskPanel() {
         </header>
 
         {/* 内容区：所有分区块统一走 AnimatePresence，条目退出动画播完再移除 */}
+        {/* overflow-x-hidden：横向裁切边界贴面板内壁——左滑卡片可溢出
+            列表 padding，但不出通知中心，也不产生横向滚动条 */}
         <div
           ref={scrollRef}
-          className="relative flex-1 overflow-y-auto scroll-area"
+          className="relative flex-1 overflow-x-hidden overflow-y-auto scroll-area"
           style={{ overscrollBehavior: "contain" }}
           onPointerDown={startPull}
           onPointerMove={movePull}
