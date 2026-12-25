@@ -147,8 +147,22 @@ export function NotificationCenter() {
                   ) : null}
 
                   {item.isProgress ? (
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-primary/10">
-                      <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+                    <div className="mt-2 flex items-center gap-2">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-primary/10">
+                        {typeof item.progressPercent === "number" ? (
+                          <div
+                            className="h-full rounded-full bg-primary transition-[width] duration-300"
+                            style={{ width: `${Math.max(0, Math.min(100, item.progressPercent))}%` }}
+                          />
+                        ) : (
+                          <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+                        )}
+                      </div>
+                      {typeof item.progressPercent === "number" ? (
+                        <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                          {Math.floor(item.progressPercent)}%
+                        </span>
+                      ) : null}
                     </div>
                   ) : null}
 
@@ -177,6 +191,19 @@ export function NotificationCenter() {
                         className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
                       >
                         {item.action.type === "link" ? "查看" : "前往"}
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                    {item.localAction ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          markRead(item.id);
+                          item.localAction?.onClick();
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                      >
+                        {item.localAction.label}
                         <ChevronRight className="h-3.5 w-3.5" />
                       </button>
                     ) : null}

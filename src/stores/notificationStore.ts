@@ -47,6 +47,8 @@ export interface NotificationRecord {
   localAction?: { label: string; onClick: () => void } | null;
   /** 仅本机通知：常驻弹窗（用户关闭 / 执行动作后才进入通知中心） */
   sticky?: boolean;
+  /** 真实进度百分比（0–100）；null/undefined 时进度条为不确定样式 */
+  progressPercent?: number | null;
 }
 
 /** 软件内部通知（toast 门面）写入 v2 store 时使用的输入结构 */
@@ -55,10 +57,41 @@ export interface LocalNotificationInput {
   title: string;
   description?: string;
   iconPreset: string;
+  /** 类别（默认 touse；更新通知用 update） */
+  category?: NotificationCategory;
+  banner?: NotificationMediaRef | null;
   isProgress?: boolean;
+  /** 真实进度百分比（0–100） */
+  progressPercent?: number | null;
   displaySeconds: number;
   sticky?: boolean;
+  /** 直接进入通知中心、不弹横幅（如已关新版本提醒 / 正在更新页） */
+  silent?: boolean;
+  /** 计入未读（默认内部 toast 不计；更新通知计） */
+  unread?: boolean;
   localAction?: { label: string; onClick: () => void } | null;
+}
+
+/** updateLocal 的原地更新补丁：只改给出的字段 */
+export interface LocalNotificationPatch {
+  title?: string;
+  description?: string;
+  iconPreset?: string;
+  category?: NotificationCategory;
+  banner?: NotificationMediaRef | null;
+  isProgress?: boolean;
+  progressPercent?: number | null;
+  sticky?: boolean;
+  localAction?: { label: string; onClick: () => void } | null;
+}
+
+export interface UpdateLocalOptions {
+  /** 重新弹出横幅（下载完成等关键节点）：重置 entered/enterAt 并计未读 */
+  reopen?: boolean;
+  /** reopen 或解除 sticky 时的横幅停留秒数（默认 8） */
+  displaySeconds?: number;
+  /** 横幅还在时把进入中心的时间至少延到 now+该秒数（状态跳变时用，进度 tick 不要传） */
+  extendBannerSeconds?: number;
 }
 
 type StoredMeta = Record<
@@ -189,6 +222,11 @@ interface NotificationState {
   remove: (id: string) => boolean;
   /** 软件内部通知（toast）也写入同一份 v2 通知结构，不再维护第二套 toast 历史 */
   pushLocal: (input: LocalNotificationInput) => void;
+  /**
+   * 原地更新一条本机通知（更新下载进度等）：保留 entered/read/seenAt，
+   * 进度 tick 不会把已进中心的通知重置回弹窗队列。返回是否找到该通知。
+   */
+  updateLocal: (id: string, patch: LocalNotificationPatch, options?: UpdateLocalOptions) => boolean;
 }
 
 export const useNotificationStore = create<NotificationState>((set, get) => ({
@@ -279,9 +317,10 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
 
   pushLocal: (input) => {
     const now = Date.now();
+    const silent = input.silent === true;
     const record: NotificationRecord = {
       id: input.id,
-      category: "touse",
+      category: input.category ?? "touse",
       title: input.title,
       summary: input.description ?? "",
       content: input.description ?? null,
@@ -290,17 +329,25 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       action: null,
       localAction: input.localAction ?? null,
       isProgress: input.isProgress === true,
+      progressPercent:
+        typeof input.progressPercent === "number"
+          ? Math.max(0, Math.min(100, input.progressPercent))
+          : null,
       isPinned: false,
       isDeletable: true,
       displaySeconds: input.displaySeconds,
-      banner: null,
-      // 内部 toast 是操作反馈，不参与未读计数 / 特殊铃铛状态（与服务端通知区分）。
-      read: true,
+      banner: input.banner ?? null,
+      // 内部 toast 默认是操作反馈，不参与未读计数；更新通知显式 unread 计入。
+      read: input.unread !== true,
       seenAt: now,
-      enterAt: input.sticky ? Number.POSITIVE_INFINITY : now + input.displaySeconds * 1000,
-      entered: input.sticky ? false : input.displaySeconds <= 0,
+      enterAt: silent
+        ? now
+        : input.sticky
+          ? Number.POSITIVE_INFINITY
+          : now + input.displaySeconds * 1000,
+      entered: silent ? true : input.sticky ? false : input.displaySeconds <= 0,
       deleted: false,
-      sticky: input.sticky === true,
+      sticky: !silent && input.sticky === true,
     };
     set((state) => {
       const exists = state.items.some((item) => item.id === input.id);
@@ -310,6 +357,57 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
           : [...state.items, record],
       };
     });
+  },
+
+  updateLocal: (id, patch, options) => {
+    const existing = get().items.find((item) => item.id === id && !item.deleted);
+    if (!existing) return false;
+    const now = Date.now();
+    const displaySeconds = options?.displaySeconds ?? 8;
+    set((state) => ({
+      items: state.items.map((item) => {
+        if (item.id !== id) return item;
+        const next: NotificationRecord = { ...item };
+        if (patch.title !== undefined) next.title = patch.title;
+        if (patch.description !== undefined) {
+          next.summary = patch.description;
+          next.content = patch.description || null;
+        }
+        if (patch.iconPreset !== undefined) next.icon = { type: "preset", value: patch.iconPreset };
+        if (patch.category !== undefined) next.category = patch.category;
+        if (patch.banner !== undefined) next.banner = patch.banner;
+        if (patch.isProgress !== undefined) next.isProgress = patch.isProgress;
+        if (patch.progressPercent !== undefined) {
+          next.progressPercent =
+            typeof patch.progressPercent === "number"
+              ? Math.max(0, Math.min(100, patch.progressPercent))
+              : null;
+        }
+        if (patch.localAction !== undefined) next.localAction = patch.localAction;
+        if (patch.sticky !== undefined) next.sticky = patch.sticky;
+
+        if (options?.reopen) {
+          // 关键节点重新弹横幅：回到弹窗队列，计未读，通知时间刷新
+          next.entered = false;
+          next.read = false;
+          next.notifiedAt = now;
+          next.seenAt = now;
+          next.displaySeconds = displaySeconds;
+          next.enterAt = next.sticky ? Number.POSITIVE_INFINITY : now + displaySeconds * 1000;
+        } else if (!next.entered) {
+          if (next.sticky) {
+            next.enterAt = Number.POSITIVE_INFINITY;
+          } else if (!Number.isFinite(next.enterAt)) {
+            // 解除 sticky：从现在起再停留 displaySeconds 后进中心
+            next.enterAt = now + displaySeconds * 1000;
+          } else if (options?.extendBannerSeconds) {
+            next.enterAt = Math.max(next.enterAt, now + options.extendBannerSeconds * 1000);
+          }
+        }
+        return next;
+      }),
+    }));
+    return true;
   },
 }));
 

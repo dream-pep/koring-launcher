@@ -3,7 +3,7 @@ import { BackgroundLayer } from "@/components/background/BackgroundLayer";
 import { SystemLayer } from "@/components/system/SystemLayer";
 import { TaskPanel } from "@/components/task/TaskPanel";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { UpdateAvailableDialog } from "@/components/UpdateAvailableDialog";
+import { UpdateNotificationBridge } from "@/components/notifications/UpdateNotificationBridge";
 import { RuntimeNotices } from "@/components/RuntimeNotices";
 import { NotificationRuntime } from "@/components/notifications/NotificationRuntime";
 import { WidgetConsentDialog } from "@/components/widgets/WidgetConsentDialog";
@@ -97,8 +97,8 @@ export function RootLayout({
       {/* 小组件读取启动器数据前的授权弹窗 */}
       <WidgetConsentDialog />
 
-      {/* 全局：发现新版本弹窗（检查到新版本时自动弹出） */}
-      <UpdateAvailableDialog />
+      {/* 全局：更新状态 → 通知中心同条通知（横幅 + 中心，手机式） */}
+      <UpdateNotificationBridge />
 
       {/* 运行时提示（Linux AppImage 未解包安装等） */}
       <RuntimeNotices />
