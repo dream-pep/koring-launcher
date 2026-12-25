@@ -581,27 +581,6 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
                 <FadeText value={displayedText} />
               </div>
             ) : null}
-            {notice.isProgress ? (
-              <div className="mt-1.5 flex items-center gap-2">
-                <div className="h-1 flex-1 overflow-hidden rounded-full bg-primary/10">
-                  {typeof notice.progressPercent === "number" ? (
-                    <div
-                      className="h-full rounded-full bg-primary transition-[width] duration-300"
-                      style={{
-                        width: `${Math.max(0, Math.min(100, notice.progressPercent))}%`,
-                      }}
-                    />
-                  ) : (
-                    <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
-                  )}
-                </div>
-                {typeof notice.progressPercent === "number" ? (
-                  <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
-                    {Math.floor(notice.progressPercent)}%
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
             {notice.action || notice.localAction ? (
               <div className="mt-2">
                 <CardActionButton
@@ -823,28 +802,6 @@ function TaskNoticeRow({ task }: { task: Task }) {
           <p className="mt-1 line-clamp-2 break-all text-[12px] leading-relaxed text-muted-foreground/80">
             <FadeText value={summaryParts.join(" · ")} />
           </p>
-          {(isRunning || isPending || isPaused) && (
-            <div className="mt-1.5 flex items-center gap-2">
-              <div className="h-1 flex-1 overflow-hidden rounded-full bg-primary/10">
-                {progressPct !== undefined ? (
-                  <div
-                    className={clsx(
-                      "h-full rounded-full transition-[width] duration-300",
-                      isPaused ? "bg-amber-500" : "bg-primary",
-                    )}
-                    style={{ width: `${progressPct}%` }}
-                  />
-                ) : (
-                  <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
-                )}
-              </div>
-              {progressPct !== undefined ? (
-                <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
-                  {Math.floor(progressPct)}%
-                </span>
-              ) : null}
-            </div>
-          )}
           {actions.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {actions.map((action) => (
@@ -928,19 +885,6 @@ function UpdateDownloadRow() {
           <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground/80">
             {installed ? "下载完成，点击前往安装。" : `正在后台下载更新 · ${Math.floor(percent)}%`}
           </p>
-          {!installed && (
-            <div className="mt-1.5 flex items-center gap-2">
-              <div className="h-1 flex-1 overflow-hidden rounded-full bg-primary/10">
-                <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-300"
-                  style={{ width: `${percent}%` }}
-                />
-              </div>
-              <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
-                {Math.floor(percent)}%
-              </span>
-            </div>
-          )}
           <div className="mt-2">
             <CardActionButton
               label={installed ? "前往安装" : "查看进度"}

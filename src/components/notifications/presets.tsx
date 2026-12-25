@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentType } from "react";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Gift,
   Info,
@@ -150,9 +151,13 @@ export function NotificationIconView({
   const url = useProxiedImage(media?.type === "url" ? media.value : null, 128);
   const Icon = presetIconOf(media, category);
   if (progressPercent !== undefined) {
+    // 100% 即完成态：满圈绿色环 + 中心打勾（更新下载完成走这条）
+    const done = typeof progressPercent === "number" && progressPercent >= 100;
     return (
       <ProgressRing
         percent={typeof progressPercent === "number" ? progressPercent : undefined}
+        tone={done ? "emerald" : "primary"}
+        centerIcon={done ? Check : undefined}
         className={className ?? "h-9 w-9"}
         centerClassName={centerClassName}
       />

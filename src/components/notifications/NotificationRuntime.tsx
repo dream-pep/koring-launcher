@@ -297,25 +297,6 @@ export function NotificationRuntime() {
           </Button>
         </div>
 
-        {active.isProgress ? (
-          <div className="mt-3 flex items-center gap-2">
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-primary/10">
-              {typeof active.progressPercent === "number" ? (
-                <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-300"
-                  style={{ width: `${Math.max(0, Math.min(100, active.progressPercent))}%` }}
-                />
-              ) : (
-                <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
-              )}
-            </div>
-            {typeof active.progressPercent === "number" ? (
-              <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
-                {Math.floor(active.progressPercent)}%
-              </span>
-            ) : null}
-          </div>
-        ) : null}
 
         {hasAction ? (
           <div className="mt-3 flex justify-end">

@@ -180,12 +180,14 @@ export function UpdateNotificationBridge() {
           ensure(
             {
               id, category: "update", iconPreset: "success", title, description,
+              // 完成态仍走进度图标：100% 渲染为满圈绿色环 + 中心打勾
+              isProgress: true, progressPercent: 100,
               displaySeconds: BANNER_SECONDS, sticky: canBanner, silent: !canBanner,
               unread: true, localAction: action,
             },
             {
               title, description, iconPreset: "success", category: "update",
-              isProgress: false, progressPercent: 100, sticky: canBanner, localAction: action,
+              isProgress: true, progressPercent: 100, sticky: canBanner, localAction: action,
             },
             // 关键节点：哪怕已进中心也重新弹横幅并常驻（关提醒/在更新页时不弹）
             canBanner ? { reopen: true, displaySeconds: BANNER_SECONDS } : undefined
