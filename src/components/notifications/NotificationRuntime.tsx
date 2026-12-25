@@ -286,7 +286,7 @@ export function NotificationRuntime() {
               startExit();
             }}
             aria-label="关闭通知"
-            className="shrink-0 cursor-pointer rounded-md p-1 text-muted-foreground/60 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+            className="shrink-0 cursor-pointer rounded-full bg-foreground/[0.05] p-1.5 text-muted-foreground/60 transition-[background-color,color,transform] hover:bg-foreground/[0.1] hover:text-foreground active:scale-95"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -320,7 +320,7 @@ export function NotificationRuntime() {
                 event.stopPropagation();
                 handleAction();
               }}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.96]"
             >
               {actionLabel}
               <ChevronRight className="h-3.5 w-3.5" />

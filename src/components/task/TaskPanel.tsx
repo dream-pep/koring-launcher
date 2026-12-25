@@ -8,7 +8,16 @@
 // 未经允许的情况下删除此版权头可能会受到民事指控
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import clsx from "clsx";
 import { AnimatePresence, MotionConfig, m } from "motion/react";
 import {
@@ -27,10 +36,13 @@ import {
   Download,
   Package,
   Pause,
+  Play,
   RefreshCw,
   Rocket,
   Sparkles,
   UserRound,
+  CheckCheck,
+  X,
 } from "lucide-react";
 import { useTaskStore } from "@/stores/taskStore";
 import { useTaskPanelStore } from "@/stores/taskPanelStore";
@@ -105,6 +117,289 @@ function AnimatedItem({ children, index = 0 }: { children: ReactNode; index?: nu
   );
 }
 
+/** 卡内动作按钮（tonal pill）：所有「互动」都是真按钮，不再是纯文字链接 */
+function CardActionButton({
+  label,
+  onClick,
+  tone = "primary",
+  icon,
+}: {
+  label: string;
+  onClick: () => void;
+  tone?: "primary" | "neutral" | "danger";
+  icon?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={clsx(
+        "inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium",
+        "transition-[background-color,transform] duration-150 hover:brightness-110 active:scale-[0.96]",
+        tone === "primary" && "bg-primary/12 text-primary hover:bg-primary/18",
+        tone === "neutral" &&
+          "bg-foreground/[0.07] text-foreground/80 hover:bg-foreground/[0.12]",
+        tone === "danger" &&
+          "bg-destructive/10 text-destructive hover:bg-destructive/16",
+      )}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+interface SwipeAction {
+  key: string;
+  label: string;
+  icon: typeof Check;
+  tone: "neutral" | "danger" | "primary" | "amber";
+  onClick: () => void;
+}
+
+/** 同一时间只允许一张卡处于左滑露出状态（iOS 通知中心行为） */
+const SwipeOpenContext = createContext<{
+  openId: string | null;
+  setOpenId: (id: string | null) => void;
+}>({ openId: null, setOpenId: () => undefined });
+
+const SWIPE_ACTION_WIDTH = 72;
+const SWIPE_ACTION_GAP = 8;
+/** 滑过卡宽这个比例松手 = 滑到底，直接执行删除（仅可删除项） */
+const FULL_SWIPE_RATIO = 0.55;
+
+const SWIPE_TONE_CLASS: Record<SwipeAction["tone"], string> = {
+  neutral: "bg-foreground/[0.16] text-foreground hover:bg-foreground/[0.24]",
+  danger: "bg-red-500 text-white hover:bg-red-600",
+  primary: "bg-primary text-primary-foreground hover:brightness-110",
+  amber: "bg-amber-500 text-white hover:bg-amber-600",
+};
+
+/**
+ * iOS 式左滑行：左滑露出右侧独立的圆角操作按钮块（跟手拖动、松手吸附），
+ * 可删除项滑到底（>55% 卡宽）松手直接删除，危险按钮随滑动拉伸填满露出区。
+ * 进行中任务不设 fullSwipe，滑到底只停在露出操作状态，防误触取消。
+ * 鼠标/触摸都可用；横向意图判定避免与纵向滚动、下拉刷新冲突；
+ * 已露出时点击卡片先收回（不触发卡内动作）。
+ */
+function SwipeRow({
+  id,
+  actions,
+  onFullSwipe,
+  children,
+}: {
+  id: string;
+  actions: SwipeAction[];
+  /** 滑到底直接执行的删除/移除；不传则滑到底只露出操作 */
+  onFullSwipe?: () => void;
+  children: ReactNode;
+}) {
+  const { openId, setOpenId } = useContext(SwipeOpenContext);
+  const reduceMotion = useA11yStore((s) => s.reduceMotion);
+  const open = openId === id;
+  const revealWidth =
+    actions.length > 0
+      ? actions.length * SWIPE_ACTION_WIDTH + (actions.length - 1) * SWIPE_ACTION_GAP
+      : 0;
+
+  const [offset, setOffset] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const offsetRef = useRef(0);
+  const widthRef = useRef(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const startRef = useRef<{
+    x: number;
+    y: number;
+    startOffset: number;
+    horizontal: boolean;
+  } | null>(null);
+  const movedRef = useRef(false);
+  const removeTimerRef = useRef<number | null>(null);
+
+  const setOffsetValue = useCallback((value: number) => {
+    offsetRef.current = value;
+    setOffset(value);
+  }, []);
+
+  const close = useCallback(() => {
+    setOffsetValue(0);
+    if (openId === id) setOpenId(null);
+  }, [id, openId, setOpenId, setOffsetValue]);
+
+  // 别的卡被滑开时，自己收回；动作集合变化（如已读后少一个按钮）时贴合新宽度
+  useEffect(() => {
+    if (dragging || removing) return;
+    if (open) setOffsetValue(-revealWidth);
+    else if (offsetRef.current !== 0) setOffsetValue(0);
+  }, [open, revealWidth, dragging, removing, setOffsetValue]);
+
+  useEffect(
+    () => () => {
+      if (removeTimerRef.current !== null) window.clearTimeout(removeTimerRef.current);
+    },
+    [],
+  );
+
+  const runFullSwipe = () => {
+    if (!onFullSwipe || removing) return;
+    setRemoving(true);
+    setOffsetValue(-Math.max(widthRef.current, revealWidth));
+    removeTimerRef.current = window.setTimeout(onFullSwipe, reduceMotion ? 0 : 190);
+  };
+
+  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (actions.length === 0 || removing) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, a, input, textarea, select")) return;
+    widthRef.current = wrapRef.current?.clientWidth ?? 0;
+    startRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      startOffset: offsetRef.current,
+      horizontal: false,
+    };
+    movedRef.current = false;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      /* 指针捕获失败不影响后续逻辑 */
+    }
+  };
+
+  const moveDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const start = startRef.current;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!start.horizontal) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        startRef.current = null;
+        return;
+      }
+      start.horizontal = true;
+      setDragging(true);
+    }
+    movedRef.current = true;
+    const max = onFullSwipe ? Math.max(widthRef.current, revealWidth) : revealWidth + 24;
+    setOffsetValue(Math.min(0, Math.max(start.startOffset + dx, -max)));
+  };
+
+  const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const start = startRef.current;
+    startRef.current = null;
+    setDragging(false);
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (!start?.horizontal) return;
+    const magnitude = Math.abs(offsetRef.current);
+    if (onFullSwipe && widthRef.current > 0 && magnitude >= widthRef.current * FULL_SWIPE_RATIO) {
+      runFullSwipe();
+    } else if (magnitude > revealWidth / 2) {
+      setOffsetValue(-revealWidth);
+      setOpenId(id);
+    } else {
+      close();
+    }
+  };
+
+  const cancelDrag = () => {
+    startRef.current = null;
+    setDragging(false);
+    if (open) setOffsetValue(-revealWidth);
+    else setOffsetValue(0);
+  };
+
+  // 已露出时点击卡片先收回；拖动后的 click 一律吞掉，避免误触卡内动作/展开
+  const handleClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("[data-swipe-action]")) return;
+    if (movedRef.current) {
+      movedRef.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (open) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  };
+
+  const magnitude = Math.abs(offset);
+  // 滑过露出宽度后，最右侧（危险）按钮拉伸填满多露出的区域（iOS 清除按钮行为）
+  const stretch = onFullSwipe ? Math.max(0, magnitude - revealWidth) : 0;
+
+  return (
+    <div
+      ref={wrapRef}
+      className="relative overflow-hidden"
+      style={{ touchAction: "pan-y" }}
+      onPointerDown={startDrag}
+      onPointerMove={moveDrag}
+      onPointerUp={endDrag}
+      onPointerCancel={cancelDrag}
+      onClickCapture={handleClickCapture}
+    >
+      {actions.length > 0 && magnitude > 0 ? (
+        <div className="absolute inset-y-0 right-0 flex" style={{ gap: SWIPE_ACTION_GAP }}>
+          {actions.map((action, index) => {
+            const isLast = index === actions.length - 1;
+            const Icon = action.icon;
+            return (
+              <button
+                key={action.key}
+                type="button"
+                data-swipe-action
+                aria-label={action.label}
+                onFocus={() => {
+                  if (!removing) {
+                    setOffsetValue(-revealWidth);
+                    setOpenId(id);
+                  }
+                }}
+                onClick={() => {
+                  if (action.tone === "danger" && onFullSwipe) runFullSwipe();
+                  else {
+                    action.onClick();
+                    close();
+                  }
+                }}
+                className={clsx(
+                  "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-[14px] text-[12px] font-medium",
+                  "transition-[background-color,filter] duration-150 active:brightness-90",
+                  SWIPE_TONE_CLASS[action.tone],
+                )}
+                style={{
+                  width: SWIPE_ACTION_WIDTH + (isLast ? stretch : 0),
+                }}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="whitespace-nowrap">{action.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      <div
+        className={clsx(
+          "relative",
+          !dragging && !reduceMotion && "transition-transform duration-200 ease-out",
+        )}
+        style={{ transform: `translateX(${offset}px)` }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /**
  * 任务行（与通知同款卡片样式）：memo 后只有自身任务对象换了引用才重渲染。
  * 进度推送时只有那一个任务变化，其余行（以及它们 layout 动画的布局测量）全部跳过。
@@ -142,156 +437,64 @@ function taskLayoutKey(tasks: Task[]): string {
 
 // 系统通知卡片（通知 v2）
 // - 有长文本时：点击卡片在「简介 ⇄ 长文本」之间切换（用 .fade-text 的原地文字动画）
-// - 可删除的通知：左滑（鼠标/触摸）达到阈值即删除，类似 Apple 通知中心
+// - iOS 式左滑：露出「已读」「移除」按钮块；可删除项滑到底直接移除。
+//   打开面板不再自动全部已读，未读靠左滑已读、点击卡片或头部「全部已读」消除。
 function NoticeRow({ notice }: { notice: NotificationRecord }) {
   const removeNotice = useNotificationStore((s) => s.remove);
   const markRead = useNotificationStore((s) => s.markRead);
-  const reduceMotion = useA11yStore((s) => s.reduceMotion);
 
   const hasLongText = Boolean(notice.content && notice.content !== notice.summary);
   const [expanded, setExpanded] = useState(false);
-  const [offset, setOffset] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const offsetRef = useRef(0);
-  const startRef = useRef<{ x: number; y: number; horizontal: boolean } | null>(null);
-  const movedRef = useRef(false);
-  const deleteTimerRef = useRef<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (deleteTimerRef.current !== null) window.clearTimeout(deleteTimerRef.current);
-    },
-    []
-  );
-
-  const setOffsetValue = (value: number) => {
-    offsetRef.current = value;
-    setOffset(value);
-  };
-
-  const removeBySwipe = () => {
-    if (removing) return;
-    setRemoving(true);
-    setOffsetValue(-440);
-    deleteTimerRef.current = window.setTimeout(
-      () => removeNotice(notice.id),
-      reduceMotion ? 0 : 180
-    );
-  };
-
-  const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!notice.isDeletable || removing) return;
-    if (event.pointerType === "mouse" && event.button !== 0) return;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest("button, a, input, textarea, select")) return;
-    startRef.current = { x: event.clientX, y: event.clientY, horizontal: false };
-    movedRef.current = false;
-    try {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      /* 指针捕获失败不影响后续逻辑 */
-    }
-  };
-
-  const moveDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = startRef.current;
-    if (!start) return;
-    const dx = event.clientX - start.x;
-    const dy = event.clientY - start.y;
-    if (!start.horizontal) {
-      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-      if (Math.abs(dy) > Math.abs(dx)) {
-        startRef.current = null;
-        return;
-      }
-      start.horizontal = true;
-      setDragging(true);
-    }
-    movedRef.current = true;
-    setOffsetValue(Math.min(0, Math.max(dx, -440)));
-  };
-
-  const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = startRef.current;
-    startRef.current = null;
-    setDragging(false);
-    if (!start?.horizontal) {
-      setOffsetValue(0);
-      return;
-    }
-    movedRef.current = true;
-    if (offsetRef.current <= -72) {
-      removeBySwipe();
-    } else {
-      setOffsetValue(0);
-    }
-    try {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    } catch {
-      /* ignore */
-    }
-  };
-
-  const cancelDrag = () => {
-    startRef.current = null;
-    setDragging(false);
-    setOffsetValue(0);
-  };
 
   const handleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (movedRef.current) {
-      movedRef.current = false;
-      return;
-    }
     const target = event.target as HTMLElement | null;
     if (target?.closest("button, a, input, textarea, select")) return;
-    if (!hasLongText) return;
     markRead(notice.id);
-    setExpanded((value) => !value);
+    if (hasLongText) setExpanded((value) => !value);
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!hasLongText) return;
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     markRead(notice.id);
-    setExpanded((value) => !value);
+    if (hasLongText) setExpanded((value) => !value);
   };
 
   const displayedText = expanded && hasLongText ? notice.content ?? "" : notice.summary;
 
-  return (
-    <div className="relative overflow-hidden rounded-[14px]" style={{ touchAction: "pan-y" }}>
-      {notice.isDeletable ? (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 flex items-center justify-end gap-1 bg-red-500 px-3 text-[11px] font-medium text-white"
-          style={{ opacity: Math.min(1, Math.abs(offset) / 60) }}
-        >
-          <Trash2 className="h-3.5 w-3.5" /> 删除
-        </div>
-      ) : null}
+  const swipeActions: SwipeAction[] = [];
+  if (!notice.read) {
+    swipeActions.push({
+      key: "read",
+      label: "已读",
+      icon: CheckCheck,
+      tone: "neutral",
+      onClick: () => markRead(notice.id),
+    });
+  }
+  if (notice.isDeletable) {
+    swipeActions.push({
+      key: "remove",
+      label: "移除",
+      icon: Trash2,
+      tone: "danger",
+      onClick: () => removeNotice(notice.id),
+    });
+  }
 
+  return (
+    <SwipeRow
+      id={`notice:${notice.id}`}
+      actions={swipeActions}
+      onFullSwipe={notice.isDeletable ? () => removeNotice(notice.id) : undefined}
+    >
       <div
-        onPointerDown={startDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={endDrag}
-        onPointerCancel={cancelDrag}
         onClick={handleClick}
         onKeyDown={handleKeyDown}
-        role={hasLongText ? "button" : undefined}
-        tabIndex={hasLongText ? 0 : undefined}
+        role="button"
+        tabIndex={0}
         aria-expanded={hasLongText ? expanded : undefined}
-        className={clsx(
-          // 静止时卡片与外层容器同半径；滑动/回弹中靠外层 overflow-hidden 统一裁剪，
-          // 卡片自身不再带圆角，否则左边缘上下两个角会和裁剪区错位。
-          "notice-surface px-3.5 py-2.5",
-          offset === 0 && "rounded-[14px]",
-          hasLongText && "cursor-pointer",
-          !dragging && "transition-transform duration-200 ease-out"
-        )}
-        style={{ transform: `translateX(${offset}px)` }}
+        className="notice-surface cursor-pointer rounded-[14px] px-3.5 py-2.5"
       >
         {notice.banner ? (
           <div className="mb-2">
@@ -315,7 +518,7 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
                 {notice.title}
               </p>
               {!notice.read ? (
-                <span className="shrink-0 text-[10px] text-primary/70">未读</span>
+                <span className="shrink-0 text-[10px] font-medium text-primary">未读</span>
               ) : null}
               <span className="shrink-0 text-[10px] text-muted-foreground/40">
                 {new Date(notice.notifiedAt).toLocaleDateString("zh-CN")}
@@ -353,24 +556,25 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
               </div>
             ) : null}
             {notice.action || notice.localAction ? (
-              <button
-                type="button"
-                onClick={() => {
-                  markRead(notice.id);
-                  if (notice.localAction) notice.localAction.onClick();
-                  else runNotificationAction(notice.action);
-                }}
-                className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] text-primary hover:underline"
-              >
-                <ExternalLink className="w-3 h-3" />
-                {notice.localAction?.label ??
-                  (notice.action?.type === "link" ? "查看详情" : "前往")}
-              </button>
+              <div className="mt-2">
+                <CardActionButton
+                  label={
+                    notice.localAction?.label ??
+                    (notice.action?.type === "link" ? "查看详情" : "前往")
+                  }
+                  icon={<ExternalLink className="h-3 w-3" />}
+                  onClick={() => {
+                    markRead(notice.id);
+                    if (notice.localAction) notice.localAction.onClick();
+                    else runNotificationAction(notice.action);
+                  }}
+                />
+              </div>
             ) : null}
           </div>
         </div>
       </div>
-    </div>
+    </SwipeRow>
   );
 }
 
@@ -424,7 +628,7 @@ function formatLogTime(ts: number): string {
 
 /**
  * 任务卡片（通知中心内）：与通知卡同一套样式——notice-surface、左侧图标、
- * 标题 + 日期、摘要/状态行、真实进度条、文字动作按钮。
+ * 标题 + 日期、摘要/状态行、真实进度条、pill 按钮动作，左滑露出操作块。
  * 状态用摘要行文字 + 图标颜色表达，不再堆状态/xmcl 徽标。
  * 功能与原 TaskCard 一致：暂停/继续/取消/重试/移除、日志展开
  * （alwaysShowInstallDetails 配置照常生效）。
@@ -475,21 +679,77 @@ function TaskNoticeRow({ task }: { task: Task }) {
       : undefined,
   ].filter(Boolean);
 
-  const actions: Array<{ label: string; onClick: () => void; danger?: boolean }> = [];
+  // 卡内动作（pill 按钮）：进行中任务的常用控制直接可见；「移除」只放左滑
+  const actions: Array<{
+    label: string;
+    onClick: () => void;
+    tone: "primary" | "neutral" | "danger";
+  }> = [];
   if (isRunning && task.pauseSupported !== false)
-    actions.push({ label: "暂停", onClick: () => pauseTask(task.id) });
-  if (isPaused) actions.push({ label: "继续", onClick: () => resumeTask(task.id) });
-  if (canRetry) actions.push({ label: "重试", onClick: () => retryTask(task.id) });
+    actions.push({ label: "暂停", onClick: () => pauseTask(task.id), tone: "neutral" });
+  if (isPaused)
+    actions.push({ label: "继续", onClick: () => resumeTask(task.id), tone: "primary" });
+  if (canRetry)
+    actions.push({ label: "重试", onClick: () => retryTask(task.id), tone: "primary" });
   if (canCancel)
-    actions.push({ label: "取消", onClick: () => cancelTask(task.id), danger: true });
-  if (isFinished) actions.push({ label: "移除", onClick: () => removeTask(task.id) });
+    actions.push({ label: "取消", onClick: () => cancelTask(task.id), tone: "danger" });
   if (hasLogs)
     actions.push({
       label: expanded ? "收起日志" : "查看日志",
       onClick: () => setExpanded((v) => !v),
+      tone: "neutral",
+    });
+
+  // 左滑动作（iOS 式按钮块）：已结束任务「重试/移除」（滑到底直接移除）；
+  // 进行中/已暂停「暂停/继续 + 取消」，不设滑到底，防误触取消。
+  const swipeActions: SwipeAction[] = [];
+  if (isRunning && task.pauseSupported !== false)
+    swipeActions.push({
+      key: "pause",
+      label: "暂停",
+      icon: Pause,
+      tone: "amber",
+      onClick: () => pauseTask(task.id),
+    });
+  if (isPaused)
+    swipeActions.push({
+      key: "resume",
+      label: "继续",
+      icon: Play,
+      tone: "primary",
+      onClick: () => resumeTask(task.id),
+    });
+  if (canRetry)
+    swipeActions.push({
+      key: "retry",
+      label: "重试",
+      icon: RefreshCw,
+      tone: "primary",
+      onClick: () => retryTask(task.id),
+    });
+  if (canCancel)
+    swipeActions.push({
+      key: "cancel",
+      label: "取消",
+      icon: X,
+      tone: "danger",
+      onClick: () => cancelTask(task.id),
+    });
+  if (isFinished)
+    swipeActions.push({
+      key: "remove",
+      label: "移除",
+      icon: Trash2,
+      tone: "danger",
+      onClick: () => removeTask(task.id),
     });
 
   return (
+    <SwipeRow
+      id={`task:${task.id}`}
+      actions={swipeActions}
+      onFullSwipe={isFinished ? () => removeTask(task.id) : undefined}
+    >
     <div className="notice-surface overflow-hidden rounded-[14px] px-3.5 py-2.5">
       <div className="flex items-start gap-2">
         <span
@@ -535,19 +795,14 @@ function TaskNoticeRow({ task }: { task: Task }) {
             </div>
           )}
           {actions.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {actions.map((action) => (
-                <button
+                <CardActionButton
                   key={action.label}
-                  type="button"
+                  label={action.label}
+                  tone={action.tone}
                   onClick={action.onClick}
-                  className={clsx(
-                    "inline-flex cursor-pointer items-center gap-1 text-[11px] hover:underline",
-                    action.danger ? "text-destructive/80" : "text-primary",
-                  )}
-                >
-                  {action.label}
-                </button>
+                />
               ))}
             </div>
           )}
@@ -590,6 +845,7 @@ function TaskNoticeRow({ task }: { task: Task }) {
         </div>
       )}
     </div>
+    </SwipeRow>
   );
 }
 
@@ -635,14 +891,13 @@ function UpdateDownloadRow() {
               </span>
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => useRouteStore.getState().navigate("update")}
-            className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11px] text-primary hover:underline"
-          >
-            <ExternalLink className="h-3 w-3" />
-            {installed ? "前往安装" : "查看进度"}
-          </button>
+          <div className="mt-2">
+            <CardActionButton
+              label={installed ? "前往安装" : "查看进度"}
+              icon={<ExternalLink className="h-3 w-3" />}
+              onClick={() => useRouteStore.getState().navigate("update")}
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -674,6 +929,7 @@ export function TaskPanel() {
   const updateDownloading = useUpdateStore((s) => s.downloading);
   const updateInstalled = useUpdateStore((s) => s.installed);
 
+  const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(open);
   // 只在面板挂载（打开或正在滑出）期间订阅任务列表；收起后进度推送不再让面板重渲染
@@ -729,13 +985,11 @@ export function TaskPanel() {
     return () => window.clearTimeout(timer);
   }, [open, mounted]);
 
-  // 打开通知中心即视为看到：未读标记自动消除；新进入中心的通知也会立即标记已读。
+  // 打开面板不再自动全部已读（否则左滑「已读」无事可做）：未读靠左滑已读、
+  // 点击卡片或头部「全部已读」消除，顶栏角标随之减少。
   useEffect(() => {
-    if (!open) return;
-    if (notificationRecords.some((item) => !item.deleted && !item.read)) {
-      markAllRead();
-    }
-  }, [open, notificationRecords, markAllRead]);
+    if (!open) setOpenSwipeId(null);
+  }, [open]);
 
   // 关闭交互：点击面板外部 / 按 Esc
   useEffect(() => {
@@ -890,6 +1144,7 @@ export function TaskPanel() {
       t.status === "cancelled" ||
       t.status === "interrupted",
   );
+  const unreadCount = systemNotices.filter((item) => !item.read).length;
   const layoutKey = taskLayoutKey(tasks);
   const hasClearable = completedTasks.length > 0;
 
@@ -953,6 +1208,18 @@ export function TaskPanel() {
           <div className="flex min-w-0 items-center gap-2">
             <h2 className="text-[13px] font-semibold text-foreground/80">通知中心</h2>
             <AnimatePresence initial={false}>
+              {unreadCount > 0 && (
+                <m.span
+                  key="unread-badge"
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.85 }}
+                  transition={blockTransition}
+                  className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-primary"
+                >
+                  {unreadCount} 未读
+                </m.span>
+              )}
               {activeTasks.length > 0 && (
                 <m.span
                   key="active-badge"
@@ -968,7 +1235,28 @@ export function TaskPanel() {
             </AnimatePresence>
           </div>
 
+          <div className="flex items-center gap-1">
           <AnimatePresence initial={false}>
+            {unreadCount > 0 && (
+              <m.div
+                key="all-read"
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                transition={blockTransition}
+              >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={markAllRead}
+                  title="全部标为已读"
+                  className="h-6 gap-1 rounded-full bg-foreground/[0.05] px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  <CheckCheck className="w-3 h-3" />
+                  全部已读
+                </Button>
+              </m.div>
+            )}
             {hasClearable && (
               <m.div
                 key="clear"
@@ -982,7 +1270,7 @@ export function TaskPanel() {
                   size="sm"
                   onClick={handleClearAll}
                   title="清空历史任务"
-                  className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                  className="h-6 gap-1 rounded-full bg-foreground/[0.05] px-2 text-[11px] text-muted-foreground hover:text-destructive"
                 >
                   <Trash2 className="w-3 h-3" />
                   清空
@@ -990,6 +1278,7 @@ export function TaskPanel() {
               </m.div>
             )}
           </AnimatePresence>
+          </div>
         </header>
 
         {/* 内容区：所有分区块统一走 AnimatePresence，条目退出动画播完再移除 */}
@@ -1031,6 +1320,9 @@ export function TaskPanel() {
             </span>
           </div>
           <div className="px-4 py-4">
+            <SwipeOpenContext.Provider
+              value={{ openId: openSwipeId, setOpenId: setOpenSwipeId }}
+            >
             <div className="flex flex-col gap-2.5">
               <AnimatePresence initial={false}>
                 {centerEntries.map((entry, i) =>
@@ -1053,6 +1345,7 @@ export function TaskPanel() {
                 )}
               </AnimatePresence>
             </div>
+            </SwipeOpenContext.Provider>
           </div>
 
           {/* 空态：绝对居中，避免与正在退场的分区叠在一起造成高度跳动 */}
