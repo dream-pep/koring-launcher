@@ -1,26 +1,7 @@
-export interface SidecarResponse<T = unknown> {
-  id: string;
-  type: 'result' | 'error' | 'progress' | 'event';
-  payload: T;
-}
-
 export interface CommandResult {
   success: boolean;
   data?: unknown;
   error?: string;
-}
-
-export interface ResultPayload<T = unknown> {
-  success: boolean;
-  data?: T;
-  error?: string;
-}
-
-export interface ProgressPayload {
-  stage: string;
-  current: number;
-  total: number;
-  message?: string;
 }
 
 export async function ipcInvoke<T = unknown>(channel: string, payload?: unknown): Promise<T> {

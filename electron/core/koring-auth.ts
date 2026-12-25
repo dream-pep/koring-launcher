@@ -4,7 +4,7 @@ import * as path from 'path';
 import { randomUUID } from 'node:crypto';
 import electron from 'electron';
 import { createLogger } from './logger';
-import { getEnv, getEnvBase } from './env';
+import { getEnvBase } from './env';
 import { verifySignedApiResponse } from './api-signing';
 import { readSecureJson, writeSecureJson } from './secure-store';
 import { redactForLog } from '../shared/redact';
@@ -219,6 +219,17 @@ export function saveKoringAuth(tokenRes: TokenResponse): KoringUser {
   return user;
 }
 
+/** 落盘/读出的用户信息统一补齐空字段 */
+function normalizeUser(user: KoringUser): KoringUser {
+  return {
+    sub: user.sub,
+    name: user.name ?? '',
+    username: user.username ?? '',
+    email: user.email ?? '',
+    picture: user.picture ?? '',
+  };
+}
+
 /**
  * 迁移专用：把旧版 koring-auth.json / Koring.yml koringUser / 伪微软账户中恢复出的
  * Koring 会话写入新的加密文件。
@@ -232,13 +243,7 @@ export function saveRecoveredKoringAuth(auth: {
 }): void {
   if (!auth.user?.sub) return;
   const stored: StoredKoringAuth = {
-    user: {
-      sub: auth.user.sub,
-      name: auth.user.name ?? '',
-      username: auth.user.username ?? '',
-      email: auth.user.email ?? '',
-      picture: auth.user.picture ?? '',
-    },
+    user: normalizeUser(auth.user),
     access_token: auth.access_token ?? '',
     refresh_token: auth.refresh_token ?? '',
     id_token: auth.id_token ?? '',
@@ -251,13 +256,7 @@ export function readKoringAuth(): StoredKoringAuth | null {
   const auth = readSecureJson<StoredKoringAuth>(koringAccountPath());
   if (!auth?.user?.sub || !auth.refresh_token) return null;
   return {
-    user: {
-      sub: auth.user.sub,
-      name: auth.user.name ?? '',
-      username: auth.user.username ?? '',
-      email: auth.user.email ?? '',
-      picture: auth.user.picture ?? '',
-    },
+    user: normalizeUser(auth.user),
     access_token: auth.access_token ?? '',
     refresh_token: auth.refresh_token,
     id_token: auth.id_token ?? '',

@@ -1,11 +1,11 @@
 import { autoUpdater, CancellationToken, type ProgressInfo } from 'electron-updater';
 import electron from 'electron';
 import * as fs from 'fs';
-import * as crypto from 'crypto';
 import * as os from 'os';
 import semver from 'semver';
 import { getConfig, updateConfig, flushConfig } from './config';
 import { createLogger } from './core/logger';
+import { hashFile } from './core/file-hash';
 import type {
   ReleaseNotesResult, UpdateChannelDef, UpdateChannelKey, UpdateState, UpdateStatusPayload,
 } from './shared/update';
@@ -286,14 +286,7 @@ class UpdateService {
         return `安装包大小不符（期望 ${this.expectedSize} 字节，实际 ${stat.size} 字节）`;
       }
       if (this.expectedSha512) {
-        const hash = crypto.createHash('sha512');
-        await new Promise<void>((resolve, reject) => {
-          const stream = fs.createReadStream(filePath);
-          stream.on('data', (chunk) => hash.update(chunk));
-          stream.on('end', () => resolve());
-          stream.on('error', reject);
-        });
-        const actual = hash.digest('hex').toLowerCase();
+        const actual = (await hashFile(filePath, 'sha512')).toLowerCase();
         if (actual !== this.expectedSha512.toLowerCase()) {
           return '安装包校验和不符（sha512 不匹配），文件可能已损坏或被篡改';
         }

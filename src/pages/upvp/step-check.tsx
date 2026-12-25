@@ -5,7 +5,7 @@ import { VERSION } from "@/lib/version";
 import { BUILD_MODE } from "@/lib/mode";
 import { compareVersions } from "@/api/update";
 import { UpvpLayout } from "./layout";
-import { NextButton } from "./next-button";
+import { NextButton } from "../oobe/next-button";
 import { Loader2, ArrowUpCircle, AlertTriangle } from "lucide-react";
 
 /** 第三步：检查版本（程序版本 vs 配置文件 appVersion） */

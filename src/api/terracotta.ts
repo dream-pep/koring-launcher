@@ -5,17 +5,6 @@ export type {
   TerracottaStatus,
 } from "@shared/terracotta";
 
-/**
- * 陶瓦联机（Terracotta）渲染端 API。
- *
- * 契约见 plans/terracotta-integration.md 第 7 节：
- * - 渲染进程绝不直接请求 127.0.0.1:{port}，所有请求都经主进程 IPC。
- * - 通道名、类型字段与文档逐字一致；主进程统一返回 { success, data, error }，
- *   这里经 ipcInvoke 解包（失败时抛出可读中文错误）。
- */
-
-// ---------- 7.1 类型 ----------
-
 /** 公共节点连通性检测结果（主进程 DNS / TCP / HTTPS 探测） */
 export interface TerracottaNodeProbe {
   node: string;
@@ -121,11 +110,6 @@ export async function resetTerracotta(): Promise<TerracottaStatus> {
   return call<TerracottaStatus>("terracottaReset", "terracotta:reset");
 }
 
-export async function fetchTerracottaLog(): Promise<string> {
-  const data = await call<{ content?: string }>("terracottaFetchLog", "terracotta:fetch-log");
-  return data?.content ?? "";
-}
-
 export async function openTerracottaDir(): Promise<string> {
   const data = await call<{ path?: string }>("terracottaOpenDir", "terracotta:open-dir");
   return data?.path ?? "";
@@ -176,20 +160,6 @@ export function onTerracottaInstallProgress(callback: (progress: TcInstallState)
 
 /** 上游文档站（AGPL 例外条款要求 UI 必须给出的上游链接） */
 export const TERRACOTTA_URL = "https://burningtnt.github.io/Terracotta/";
-
-/**
- * 内置公共节点（与主进程 `electron/config.ts` 的 `TERRACOTTA_DEFAULT_PUBLIC_NODES` 保持一致）。
- *
- * **启动联机服务时始终启用**，排在上游内置节点的最前面，不写进用户配置、也没有「填入」入口；
- * 设置页只把它们作为只读信息展示，用户可以额外追加自己的节点。
- *
- * 上游内置的 `public.easytier.top` / `public2.easytier.cn` 已失效，zkitfly 两个节点又会按
- * 地区 / HTTP 版本返回不同内容，所以额外预置自建共享节点（只做打洞撮合，不转发流量）。
- */
-export const TERRACOTTA_DEFAULT_PUBLIC_NODES: string[] = [
-  "tcp://3.24.48.198:11010",
-  "udp://3.24.48.198:11010",
-];
 
 /** 房间码负载长度 */
 export const ROOM_CODE_LENGTH = 16;

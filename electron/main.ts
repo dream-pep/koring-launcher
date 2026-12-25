@@ -14,7 +14,7 @@ import { registerBackgroundHandlers } from './handlers/background';
 import { registerTaskHandlers } from './handlers/task';
 import { registerSystemHandlers } from './handlers/system';
 import { registerWindowHandlers } from './handlers/window';
-import { registerCrashHandlers, setupCrashListeners, testCrashDialog } from './handlers/crash-monitor';
+import { registerCrashHandlers, setupCrashListeners } from './handlers/crash-monitor';
 import { registerKoringAuthHandlers } from './handlers/koring-auth';
 import { registerLauncherApiHandlers } from './handlers/launcher-api';
 import { startupCheck, startDeviceHeartbeat, stopDeviceHeartbeat } from './core/launcher-api';

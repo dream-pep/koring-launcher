@@ -10,16 +10,6 @@ interface WinRef {
   splashWindow: electron.BrowserWindow | null;
 }
 
-const MIME_MAP: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
-  bmp: 'image/bmp',
-  svg: 'image/svg+xml',
-};
-
 function createSplashWindow(): electron.BrowserWindow {
   const splash = new electron.BrowserWindow({
     width: 480,

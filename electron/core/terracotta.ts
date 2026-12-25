@@ -19,8 +19,6 @@
 import electron from 'electron';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
-import https from 'node:https';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { getConfig, updateConfig, TERRACOTTA_DEFAULT_PUBLIC_NODES } from '../config';
@@ -40,10 +38,10 @@ import {
   type TcMeta,
   type TcPhase,
   type TcProfile,
-  type TcSnapshot,
   type TcStateName,
   type TerracottaStatus,
 } from './terracotta-protocol';
+import { downloadToFile } from './http-download';
 
 const { app } = electron;
 
@@ -145,21 +143,6 @@ function fullRoomCode(room: string): string {
 
 function emptyInstallState(): TcInstallState {
   return { active: false, stage: 'idle', percent: 0, transferred: 0, total: 0, message: '' };
-}
-
-function emptySnapshot(): TcSnapshot {
-  return {
-    phase: 'stopped',
-    state: 'waiting',
-    index: 0,
-    room: '',
-    url: '',
-    difficulty: '',
-    profiles: [],
-    error: '',
-    exceptionType: -1,
-    latencyMs: 0,
-  };
 }
 
 function safeStat(target: string): fs.Stats | null {
@@ -264,65 +247,6 @@ async function resolveReleaseAsset(versionTag: string, targetSuffix: string): Pr
   }
   log.info(`[terracotta] 选中资产：${asset.name}`);
   return { name: asset.name, url: asset.browser_download_url, size: Number(asset.size) || 0 };
-}
-
-/** 下载文件（跟随最多 5 次重定向，按 content-length 回报进度） */
-function downloadWithProgress(
-  url: string,
-  dest: string,
-  expectedSize: number,
-  onProgress: (transferred: number, total: number) => void,
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const request = (target: string, redirects: number): void => {
-      const lib = target.startsWith('https:') ? https : http;
-      const req = lib.get(
-        target,
-        { headers: { 'User-Agent': USER_AGENT, Accept: '*/*' } },
-        (res) => {
-          const status = res.statusCode ?? 0;
-          if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
-            res.resume();
-            if (redirects >= 5) {
-              reject(new Error('下载重定向次数过多'));
-              return;
-            }
-            request(new URL(res.headers.location, target).toString(), redirects + 1);
-            return;
-          }
-          if (status !== 200) {
-            res.resume();
-            reject(new Error(`下载失败：HTTP ${status}`));
-            return;
-          }
-          const total = Number(res.headers['content-length'] ?? expectedSize) || expectedSize;
-          let transferred = 0;
-          const stream = fs.createWriteStream(dest);
-          res.on('data', (chunk: Buffer) => {
-            transferred += chunk.length;
-            onProgress(transferred, total);
-          });
-          res.on('error', reject);
-          stream.on('error', reject);
-          stream.on('finish', () => {
-            stream.close(() => {
-              if (expectedSize > 0 && transferred !== expectedSize) {
-                reject(new Error(`安装包大小不符（${transferred}/${expectedSize}）`));
-                return;
-              }
-              resolve();
-            });
-          });
-          res.pipe(stream);
-        },
-      );
-      req.on('error', reject);
-      req.setTimeout(DOWNLOAD_TIMEOUT_MS, () => {
-        req.destroy(new Error('下载超时'));
-      });
-    };
-    request(url, 0);
-  });
 }
 
 /** 读取 tar 头里的 C 字符串字段（NUL 结尾） */
@@ -510,7 +434,6 @@ export class TerracottaService {
   /** 已经验证过（或正在验证）的直连地址，避免重复探测 */
   private tunnelTarget = '';
 
-  private child: TerracottaChildProcess | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   /** 当前已排定的下一次轮询时间点（用于空闲 → 快速时提前） */
   private pollDueAt = 0;
@@ -712,16 +635,22 @@ export class TerracottaService {
       fs.mkdirSync(tmpDir, { recursive: true });
       const archivePath = path.join(tmpDir, 'pkg.tar.gz');
       log.info(`[terracotta] 开始下载 ${asset.url}`);
-      await downloadWithProgress(asset.url, archivePath, asset.size, (transferred, total) => {
-        const percent = total > 0 ? Math.min(99, Math.round((transferred / total) * 100)) : 0;
-        this.setInstall({
-          active: true,
-          stage: 'download',
-          percent,
-          transferred,
-          total,
-          message: `正在下载陶瓦联机 ${versionTag}…`,
-        });
+      await downloadToFile(asset.url, archivePath, {
+        userAgent: USER_AGENT,
+        expectedSize: asset.size,
+        label: '下载',
+        timeoutMs: DOWNLOAD_TIMEOUT_MS,
+        onProgress: (transferred, total) => {
+          const percent = total > 0 ? Math.min(99, Math.round((transferred / total) * 100)) : 0;
+          this.setInstall({
+            active: true,
+            stage: 'download',
+            percent,
+            transferred,
+            total,
+            message: `正在下载陶瓦联机 ${versionTag}…`,
+          });
+        },
       });
 
       this.setInstall(
@@ -885,7 +814,6 @@ export class TerracottaService {
       stdio: 'ignore',
       windowsHide: true,
     }) as unknown as TerracottaChildProcess;
-    this.child = child;
 
     child.on('error', (err) => {
       const message = `启动陶瓦联机失败：${err.message}`;
@@ -900,7 +828,6 @@ export class TerracottaService {
     // ⚠️ 刻意忽略 exit：Windows 下 --hmcl 引导进程写完端口文件就会退出，
     // 真正的工作进程是 detached 子进程。存活判定只走 /state 轮询。
     child.on('exit', (code) => {
-      this.child = null;
       log.debug(`[terracotta] --hmcl 引导进程退出（code=${code}），按预期忽略`);
     });
 
@@ -1022,7 +949,6 @@ export class TerracottaService {
       await client.panic();
     }
 
-    this.child = null;
     this.phase = 'stopped';
     this.port = 0;
     this.meta = null;

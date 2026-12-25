@@ -144,9 +144,10 @@ function scheduleSave(): void {
   (saveTimer as { unref?: () => void }).unref?.();
 }
 
-function streamSha1(target: string): Promise<string> {
+/** 流式计算文件摘要（小写十六进制，不走缓存）；读失败时 reject */
+export function hashFile(target: string, algorithm: 'sha1' | 'sha512' = 'sha1'): Promise<string> {
   return new Promise((resolve, reject) => {
-    const hash = createHash('sha1');
+    const hash = createHash(algorithm);
     const stream = fs.createReadStream(target, { highWaterMark: READ_CHUNK_BYTES });
     stream.on('data', (chunk) => hash.update(chunk));
     stream.once('error', reject);
@@ -169,7 +170,7 @@ async function computeSha1(key: string): Promise<string | null> {
 
   let sha1: string;
   try {
-    sha1 = await streamSha1(key);
+    sha1 = await hashFile(key);
   } catch {
     return null;
   }

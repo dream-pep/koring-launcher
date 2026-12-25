@@ -2,7 +2,6 @@ import { create } from "zustand";
 import {
   EMPTY_TERRACOTTA_STATUS,
   clearTerracottaBinary,
-  fetchTerracottaLog,
   getTerracottaStatus,
   guestTerracotta,
   hostTerracotta,
@@ -29,8 +28,7 @@ export type TcAction =
   | "reset"
   | "pick-binary"
   | "clear-binary"
-  | "open-dir"
-  | "fetch-log";
+  | "open-dir";
 
 type TcPending = Record<TcAction, boolean>;
 
@@ -45,7 +43,6 @@ const EMPTY_PENDING: TcPending = {
   "pick-binary": false,
   "clear-binary": false,
   "open-dir": false,
-  "fetch-log": false,
 };
 
 function sameProfile(a: TcProfile, b: TcProfile): boolean {
@@ -94,8 +91,6 @@ interface TerracottaState {
   pending: TcPending;
   /** 最近一次操作的错误（中文） */
   error: string;
-  /** terracotta:fetch-log 取回的日志 */
-  log: string;
 
   /**
    * 订阅主进程状态事件并拉取一次状态。
@@ -113,11 +108,9 @@ interface TerracottaState {
   pickBinary: () => Promise<string | null>;
   clearBinary: () => Promise<void>;
   openDir: () => Promise<string | null>;
-  fetchLog: () => Promise<string | null>;
   /** 直接写入一条错误提示（供深链校验等渲染端内部流程使用） */
   setError: (message: string) => void;
   clearError: () => void;
-  clearLog: () => void;
 }
 
 export const useTerracottaStore = create<TerracottaState>((set, get) => {
@@ -144,7 +137,6 @@ export const useTerracottaStore = create<TerracottaState>((set, get) => {
     loaded: false,
     pending: EMPTY_PENDING,
     error: "",
-    log: "",
 
     init: () => {
       const unsubscribeStatus = onTerracottaStatus((status) => {
@@ -220,22 +212,7 @@ export const useTerracottaStore = create<TerracottaState>((set, get) => {
       }
     },
 
-    fetchLog: async () => {
-      set((state) => ({ pending: { ...state.pending, "fetch-log": true }, error: "" }));
-      try {
-        const content = await fetchTerracottaLog();
-        set({ log: content });
-        return content;
-      } catch (error) {
-        set({ error: toReadableError(error) });
-        return null;
-      } finally {
-        set((state) => ({ pending: { ...state.pending, "fetch-log": false } }));
-      }
-    },
-
     setError: (message) => set({ error: message }),
     clearError: () => set({ error: "" }),
-    clearLog: () => set({ log: "" }),
   };
 });

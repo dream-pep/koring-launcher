@@ -62,14 +62,6 @@ export interface SimTaskParams {
   steps?: number;
 }
 
-interface ModInstallTaskParams {
-  projectId: string;
-  versionId?: string;
-  gamePath: string;
-  source: 'modrinth' | 'curseforge';
-  projectType?: 'mod' | 'resourcepack' | 'shader';
-}
-
 // 执行器工厂：根据参数与钩子创建 @xmcl/task 任务
 type ExecutorFactory = (params: Record<string, unknown>, hooks: TaskHooks) => Task<unknown>;
 
@@ -198,17 +190,51 @@ class InstallSimTask extends SimTask {
   }
 }
 
-class ModInstallTask extends AbortableTask<ContentInstallResult> {
+/** 真实任务的公共部分：参数与钩子、每次执行换新的 AbortController、取消判定、按绝对值推进进度 */
+abstract class ControlledTask<T> extends AbortableTask<T> {
   private controller: AbortController | undefined;
   private abortRequested = false;
 
   constructor(
-    private readonly rawParams: Record<string, unknown>,
-    private readonly hooks: TaskHooks,
+    protected readonly rawParams: Record<string, unknown>,
+    protected readonly hooks: TaskHooks,
   ) {
     super();
   }
 
+  /** process 开始时调用：清零进度并换一个新的 controller */
+  protected begin(): AbortController {
+    this.abortRequested = false;
+    this._progress = 0;
+    this._total = 0;
+    const controller = new AbortController();
+    this.controller = controller;
+    return controller;
+  }
+
+  /** process 结束时调用（finally） */
+  protected end(controller: AbortController): void {
+    if (this.controller === controller) this.controller = undefined;
+  }
+
+  /** 按「已完成 / 总量」推进进度，只增不减 */
+  protected advance(current: number, total: number): void {
+    if (total > 0) this._total = total;
+    const increment = current - this._progress;
+    if (increment > 0) this.update(increment);
+  }
+
+  protected abort(): void {
+    this.abortRequested = true;
+    this.controller?.abort();
+  }
+
+  protected isAbortedError(error: unknown): boolean {
+    return this.abortRequested || error instanceof CancelledError;
+  }
+}
+
+class ModInstallTask extends ControlledTask<ContentInstallResult> {
   protected async process(): Promise<ContentInstallResult> {
     if (this.isCancelled) throw new CancelledError();
     const { projectId, versionId, gamePath, source, projectType } = this.rawParams;
@@ -222,11 +248,7 @@ class ModInstallTask extends AbortableTask<ContentInstallResult> {
       throw new Error('Invalid Mod installation task parameters');
     }
 
-    this.abortRequested = false;
-    this._progress = 0;
-    this._total = 0;
-    const controller = new AbortController();
-    this.controller = controller;
+    const controller = this.begin();
     this.hooks.log('info', '正在准备资源文件…');
 
     try {
@@ -239,42 +261,21 @@ class ModInstallTask extends AbortableTask<ContentInstallResult> {
         {
           signal: controller.signal,
           onProgress: (current, total) => {
-            if (total > 0) this._total = total;
-            const increment = current - this._progress;
-            if (increment > 0) this.update(increment);
+            this.advance(current, total);
           },
         },
       );
       this.hooks.log('info', `已安装文件：${result.filename}`);
       return result;
     } finally {
-      if (this.controller === controller) this.controller = undefined;
+      this.end(controller);
     }
-  }
-
-  protected abort(): void {
-    this.abortRequested = true;
-    this.controller?.abort();
-  }
-
-  protected isAbortedError(error: unknown): boolean {
-    return this.abortRequested || error instanceof CancelledError;
   }
 }
 
-class RepairInstanceTask extends AbortableTask<
+class RepairInstanceTask extends ControlledTask<
   Awaited<ReturnType<typeof repairInstance>>
 > {
-  private controller: AbortController | undefined;
-  private abortRequested = false;
-
-  constructor(
-    private readonly rawParams: Record<string, unknown>,
-    private readonly hooks: TaskHooks,
-  ) {
-    super();
-  }
-
   protected async process(): Promise<Awaited<ReturnType<typeof repairInstance>>> {
     if (this.isCancelled) throw new CancelledError();
     const { name, gamePath } = this.rawParams;
@@ -282,11 +283,7 @@ class RepairInstanceTask extends AbortableTask<
       throw new Error('Invalid instance repair task parameters');
     }
 
-    this.abortRequested = false;
-    this._progress = 0;
-    this._total = 0;
-    const controller = new AbortController();
-    this.controller = controller;
+    const controller = this.begin();
     this.hooks.log('info', '正在检查并补齐实例文件…');
 
     try {
@@ -298,42 +295,21 @@ class RepairInstanceTask extends AbortableTask<
             if (controller.signal.aborted) throw new CancelledError();
             const current = Number(progress.current) || 0;
             const total = Number(progress.total) || 0;
-            if (total > 0) this._total = total;
-            const increment = current - this._progress;
-            if (increment > 0) this.update(increment);
+            this.advance(current, total);
             if (progress.message) this.hooks.log('info', progress.message);
           },
         },
         getConfig().download,
       );
     } finally {
-      if (this.controller === controller) this.controller = undefined;
+      this.end(controller);
     }
-  }
-
-  protected abort(): void {
-    this.abortRequested = true;
-    this.controller?.abort();
-  }
-
-  protected isAbortedError(error: unknown): boolean {
-    return this.abortRequested || error instanceof CancelledError;
   }
 }
 
-class ModpackInstallTask extends AbortableTask<
+class ModpackInstallTask extends ControlledTask<
   Awaited<ReturnType<typeof installModpack>>
 > {
-  private controller: AbortController | undefined;
-  private abortRequested = false;
-
-  constructor(
-    private readonly rawParams: Record<string, unknown>,
-    private readonly hooks: TaskHooks,
-  ) {
-    super();
-  }
-
   protected async process(): Promise<Awaited<ReturnType<typeof installModpack>>> {
     if (this.isCancelled) throw new CancelledError();
     const { projectId, versionId, gamePath, name } = this.rawParams;
@@ -346,11 +322,7 @@ class ModpackInstallTask extends AbortableTask<
       throw new Error('Invalid modpack installation task parameters');
     }
 
-    this.abortRequested = false;
-    this._progress = 0;
-    this._total = 0;
-    const controller = new AbortController();
-    this.controller = controller;
+    const controller = this.begin();
     let lastMessage = '';
 
     try {
@@ -360,9 +332,7 @@ class ModpackInstallTask extends AbortableTask<
           signal: controller.signal,
           onProgress: (progress) => {
             if (controller.signal.aborted) throw new CancelledError();
-            if (progress.total > 0) this._total = progress.total;
-            const increment = progress.current - this._progress;
-            if (increment > 0) this.update(increment);
+            this.advance(progress.current, progress.total);
             if (progress.message && progress.message !== lastMessage) {
               lastMessage = progress.message;
               this.hooks.log('info', progress.message);
@@ -371,17 +341,8 @@ class ModpackInstallTask extends AbortableTask<
         }
       );
     } finally {
-      if (this.controller === controller) this.controller = undefined;
+      this.end(controller);
     }
-  }
-
-  protected abort(): void {
-    this.abortRequested = true;
-    this.controller?.abort();
-  }
-
-  protected isAbortedError(error: unknown): boolean {
-    return this.abortRequested || error instanceof CancelledError;
   }
 }
 

@@ -47,30 +47,16 @@ export function registerBackgroundHandlers() {
   // - data:/http(s):/file: 及 /、./ 相对 URL → 原样返回（本身可直接用于 CSS）；
   // - userData 内的受管壁纸文件路径 → koring-res:// 协议 URL（流式读取，全程无 base64 副本）；
   // - 其它（越权路径/不存在等）→ data:null，调用方回退默认背景。
-  ipcMain.handle('background:resolve', async (_event, payload: { value?: string }) => {
-    try {
-      const value = typeof payload?.value === 'string' ? payload.value.trim() : '';
-      if (!value) return { success: true, data: null, error: null };
-      if (/^(data:|https?:|file:|\.\.\/|\/|\.\/)/i.test(value)) {
-        return { success: true, data: { url: value, bytes: 0 }, error: null };
-      }
-      const userDataDir = electron.app.getPath('userData');
-      if (!path.isAbsolute(value) || !isPathInside(userDataDir, value)) {
-        return { success: true, data: null, error: null };
-      }
-      const fileName = path.basename(value);
-      if (!isManagedBackgroundFile(fileName)) {
-        return { success: true, data: null, error: null };
-      }
-      const stat = fs.statSync(value);
-      if (!stat.isFile()) return { success: true, data: null, error: null };
-      return {
-        success: true,
-        data: { url: backgroundResourceUrl(fileName), bytes: stat.size },
-        error: null,
-      };
-    } catch (e: unknown) {
-      return { success: false, data: null, error: String(e) };
-    }
-  });
+  handleResult('background:resolve', (payload: { value?: string }) => {
+    const value = typeof payload?.value === 'string' ? payload.value.trim() : '';
+    if (!value) return null;
+    if (/^(data:|https?:|file:|\.\.\/|\/|\.\/)/i.test(value)) return { url: value, bytes: 0 };
+    const userDataDir = electron.app.getPath('userData');
+    if (!path.isAbsolute(value) || !isPathInside(userDataDir, value)) return null;
+    const fileName = path.basename(value);
+    if (!isManagedBackgroundFile(fileName)) return null;
+    const stat = fs.statSync(value);
+    if (!stat.isFile()) return null;
+    return { url: backgroundResourceUrl(fileName), bytes: stat.size };
+  }, String);
 }

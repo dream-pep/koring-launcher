@@ -12,6 +12,7 @@ import {
 import { VERSION } from "@/lib/version";
 import { OobeLayout } from "./layout";
 import { SettingCard, SettingRow } from "@/components/setting";
+import { VersionFacts } from "@/components/VersionActivationPanel";
 import { Button } from "@heroui/react";
 import { Loader2, Ban, ArrowUpCircle, RefreshCw, CheckCircle2, XCircle } from "lucide-react";
 
@@ -22,19 +23,6 @@ interface SideState {
   message?: string;
   /** ok 状态下的补充说明（如未校验黑名单） */
   note?: string;
-}
-
-function channelLabel(channel: VersionPolicyResult["channel"]): string {
-  switch (channel) {
-    case "stable":
-      return "正式版";
-    case "beta":
-      return "测试版";
-    case "legacy":
-      return "旧版本号格式";
-    default:
-      return "未登记";
-  }
 }
 
 /** 校验状态指示 */
@@ -168,18 +156,7 @@ export function OobeCheck() {
   }, []);
 
   /** 版本情况（禁激活 / 升级共用） */
-  const versionFacts = (
-    <div className="text-xs text-muted-foreground space-y-1 font-mono text-left">
-      <p>当前版本：{VERSION}</p>
-      <p>
-        版本渠道：{channelLabel(policy?.channel ?? null)}
-        {policy?.is_legacy ? "（旧格式）" : ""}
-      </p>
-      <p>版本登记：{policy?.known ? "已登记" : "未登记"}</p>
-      {policy?.latest_stable && <p>最新正式版：{policy.latest_stable}</p>}
-      {policy?.latest_beta && <p>最新测试版：{policy.latest_beta}</p>}
-    </div>
-  );
+  const versionFacts = <VersionFacts policy={policy} className="text-left" />;
 
   const retryButton = (
     <Button variant="outline" size="sm" onPress={() => void run()}>

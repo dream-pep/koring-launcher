@@ -357,8 +357,6 @@ interface RouteState {
    * 被提交——或被更新的导航取代——后完成）。instant：跳过转场直接切换（启动引导用）。
    */
   navigate: (key: RouteKey, options?: NavigateOptions) => Promise<void>;
-  setTitleBarMode: (mode: TitleBarMode) => void;
-  setStoreSection: (section: "game" | "mod" | "modpack") => void;
   setSettingsSection: (section: string | null) => void;
   goBack: () => Promise<void>;
 }
@@ -396,8 +394,6 @@ export const useRouteStore = create<RouteState>((set, get) => ({
       runViewTransition(direction, update, { cardPair: hasVersionCard(prev) && hasVersionCard(key) });
     }, "navigate");
   },
-  setTitleBarMode: (mode) => set({ titleBarMode: mode }),
-  setStoreSection: (section) => set({ storeSection: section }),
   setSettingsSection: (section) => set({ settingsSection: section }),
   goBack: () => {
     const { history } = get();

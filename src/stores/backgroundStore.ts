@@ -29,8 +29,6 @@ interface BackgroundState {
 
   setMode: (mode: BackgroundType) => void;
   setImage: (url: string) => void;
-  setColor: (color: string) => void;
-  setImages: (images: string[]) => void;
   addImage: (url: string) => void;
   removeImage: (url: string) => void;
   setVideo: (url: string) => void;
@@ -84,17 +82,6 @@ export const useBackgroundStore = create<BackgroundState>((set, get) => ({
   setImage: (url) => {
     set({ type: "image", image: url, blur: 0, opacity: 1 });
     useConfigStore.getState().setBackground({ bgType: "image", image: url, blur: 0, opacity: 100 });
-  },
-
-  setColor: (color) => {
-    set({ type: "color", image: color, blur: 0, opacity: 1 });
-    useConfigStore.getState().setBackground({ bgType: "color", image: color, blur: 0, opacity: 100 });
-  },
-
-  setImages: (images) => {
-    const next = uniquePaths(images);
-    set({ images: next });
-    useConfigStore.getState().setBackground({ images: next });
   },
 
   addImage: (url) => {

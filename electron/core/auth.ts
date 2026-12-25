@@ -3,7 +3,6 @@ import electron from 'electron';
 
 const { net } = electron;
 
-const MC_SERVICES_API = 'https://api.minecraftservices.com';
 const XBOX_AUTH_URL = 'https://user.auth.xboxlive.com/user/authenticate';
 const XBOX_XSTS_URL = 'https://xsts.auth.xboxlive.com/xsts/authorize';
 const MC_AUTH_URL = 'https://api.minecraftservices.com/authentication/login_with_xbox';
@@ -161,17 +160,6 @@ export async function offlineLogin(username: string): Promise<AuthResult> {
     uuid: formattedUuid,
     accessToken: '',
   };
-}
-
-export async function validateMinecraftToken(accessToken: string): Promise<boolean> {
-  try {
-    const response = await net.fetch(`${MC_SERVICES_API}/minecraft/profile`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
 }
 
 // ==================== LittleSkin（Yggdrasil 协议）====================

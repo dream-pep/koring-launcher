@@ -1,18 +1,14 @@
-import { useRouteStore } from "@/stores/routeStore";
+import { useRouteStore, type RouteKey } from "@/stores/routeStore";
 import { OobeLayout } from "./layout";
 import { NextButton } from "./next-button";
 import { VersionCard } from "@/components/VersionCard";
 import { BUILD_MODE } from "@/lib/mode";
 
-export function OobeVersion() {
+/** 版本展示步骤（OOBE 与 UPVP 共用：纯展示版本卡片，仅下一步不同） */
+export function VersionStep({ next }: { next: RouteKey }) {
   const navigate = useRouteStore((s) => s.navigate);
 
   const isTestBuild = BUILD_MODE === "dev" || BUILD_MODE === "beta";
-
-  // 到达本页前已依次经过 协议(agreement) → 法律(legal) → 欢迎(welcome)，
-  // 先进入「关于此版本」查看当前版本更新内容，再按构建类型结束或进入 Beta 测试协议。
-  // （不要跳回 agreement——那会形成 agreement → legal → welcome → version → agreement 死循环）
-  const nextRoute = "oobe/about-version";
 
   return (
     <OobeLayout>
@@ -28,7 +24,14 @@ export function OobeVersion() {
         )}
       </div>
 
-      <NextButton onClick={() => navigate(nextRoute)} />
+      <NextButton onClick={() => navigate(next)} />
     </OobeLayout>
   );
+}
+
+export function OobeVersion() {
+  // 到达本页前已依次经过 协议(agreement) → 法律(legal) → 欢迎(welcome)，
+  // 先进入「关于此版本」查看当前版本更新内容，再按构建类型结束或进入 Beta 测试协议。
+  // （不要跳回 agreement——那会形成 agreement → legal → welcome → version → agreement 死循环）
+  return <VersionStep next="oobe/about-version" />;
 }

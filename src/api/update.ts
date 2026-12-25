@@ -4,13 +4,6 @@ export type {
   ReleaseNotesResult, UpdateChannelDef, UpdateState, UpdateStatusPayload,
 } from "@shared/update";
 
-/** 兼容旧调用方的下载进度结构 */
-export interface DownloadProgress {
-  downloaded: number;
-  contentLength: number;
-  percent: number;
-}
-
 /**
  * 检查更新（manual=true 表示用户手动点击，前端不弹提示）
  * targetVersion：Account 版本策略要求的升级目标版本（有候选时优先选它）
@@ -32,9 +25,6 @@ export const cancelUpdate = (): Promise<null> => ipcInvoke<null>("update:cancel"
 
 /** 退出并安装（NSIS 静默安装，安装完成自动重启） */
 export const quitAndInstall = (): Promise<null> => ipcInvoke<null>("update:quitAndInstall");
-
-/** 兼容旧调用（VersionCard「立即更新」按钮） */
-export const relaunchApp = quitAndInstall;
 
 /** 查询当前更新状态快照 */
 export const getUpdateState = (): Promise<UpdateStatusPayload> => ipcInvoke<UpdateStatusPayload>("update:getState");

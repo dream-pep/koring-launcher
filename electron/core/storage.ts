@@ -36,6 +36,7 @@ import { forcedUpdateService } from './forced-update';
 import type {
   StorageEntry, StorageReport, StorageScanProgress, StorageSection, StorageSlice, StorageTone,
 } from '../shared/storage';
+import { normalizeForCompare, isDirectory } from './fs-utils';
 export type {
   StorageEntry, StorageReport, StorageScanPhase, StorageScanProgress, StorageSection,
   StorageSlice, StorageTone,
@@ -50,11 +51,6 @@ const PROGRESS_THROTTLE_MS = 120;
 const DIR_WORKERS = 8;
 const STAT_BATCH = 16;
 
-function normalizeForCompare(target: string): string {
-  const resolved = path.resolve(target).replace(/[\\/]+$/, '');
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-}
-
 function isSamePath(a: string, b: string): boolean {
   return normalizeForCompare(a) === normalizeForCompare(b);
 }
@@ -65,14 +61,6 @@ function isStrictlyInside(child: string, parent: string): boolean {
   const p = normalizeForCompare(parent);
   if (c === p) return false;
   return c.startsWith(p + path.sep) || c.startsWith(p + '/');
-}
-
-function isDirectory(target: string): boolean {
-  try {
-    return fs.statSync(target).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function safeReaddir(target: string): fs.Dirent[] {

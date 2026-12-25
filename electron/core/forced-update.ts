@@ -1,10 +1,9 @@
 import electron from 'electron';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import http from 'node:http';
-import https from 'node:https';
 import path from 'node:path';
 import { compareVersionTags, getMirrors } from '../updater';
+import { downloadToFile } from './http-download';
 import { createLogger } from './logger';
 import type { ForcedUpdateStatus } from '../shared/forced-update';
 export type { ForcedUpdateState, ForcedUpdateStatus } from '../shared/forced-update';
@@ -405,7 +404,11 @@ export class ForcedUpdateService {
     let lastError: unknown;
     for (const url of urls) {
       try {
-        await this.downloadOne(url, tmp, expectedSize);
+        await downloadToFile(url, tmp, {
+          userAgent: USER_AGENT,
+          expectedSize,
+          onProgress: (transferred, total) => this.reportProgress(transferred, total),
+        });
         await fs.promises.rename(tmp, dest);
         return;
       } catch (e) {
@@ -419,60 +422,6 @@ export class ForcedUpdateService {
     throw new Error(
       `安装包下载失败：${lastError instanceof Error ? lastError.message : String(lastError)}`,
     );
-  }
-
-  private downloadOne(url: string, tmp: string, expectedSize: number): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      const request = (target: string, redirects: number): void => {
-        const lib = target.startsWith('https:') ? https : http;
-        const req = lib.get(
-          target,
-          { headers: { 'User-Agent': USER_AGENT, Accept: '*/*' } },
-          (res) => {
-            const status = res.statusCode ?? 0;
-            if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
-              res.resume();
-              if (redirects >= 5) {
-                reject(new Error('重定向次数过多'));
-                return;
-              }
-              request(new URL(res.headers.location, target).toString(), redirects + 1);
-              return;
-            }
-            if (status !== 200) {
-              res.resume();
-              reject(new Error(`HTTP ${status}`));
-              return;
-            }
-            const total = Number(res.headers['content-length'] ?? expectedSize) || expectedSize;
-            let transferred = 0;
-            const ws = fs.createWriteStream(tmp);
-            res.on('data', (chunk: Buffer) => {
-              transferred += chunk.length;
-              this.reportProgress(transferred, total);
-            });
-            res.on('error', reject);
-            ws.on('error', reject);
-            ws.on('finish', () => {
-              ws.close(() => {
-                if (expectedSize > 0 && transferred !== expectedSize) {
-                  reject(new Error(`安装包大小不符（${transferred}/${expectedSize}）`));
-                  return;
-                }
-                resolve();
-              });
-            });
-            res.pipe(ws);
-          },
-        );
-        req.on('error', reject);
-        // socket 空闲超时（数据流动时自动重置；用于连接挂起/长时间无响应时快速换源）
-        req.setTimeout(30_000, () => {
-          req.destroy(new Error('下载超时'));
-        });
-      };
-      request(url, 0);
-    });
   }
 
   private reportProgress(transferred: number, total: number): void {

@@ -47,9 +47,7 @@ import {
   type ResolvedLaunch,
 } from './launch-target';
 import {
-  detectLoaderVersionsFromJson,
   readVersionChain,
-  readVersionJson,
   scanGameDirectories,
   type LoaderKey,
   type ScannedVersion,
@@ -60,6 +58,7 @@ import type {
   InstanceIconInfo, InstanceIntegrityInfo, InstanceNameCheck, InstanceNameProblemCode,
   InstanceRuntime, LoaderOption, LoaderType,
 } from '../shared/instance';
+import { exists, isDirectory, normalizeForCompare } from './fs-utils';
 export type {
   ImportMode, InstallLocation, InstallProgress, InstanceConfig, InstanceDependencyInfo,
   InstanceIconInfo, InstanceIntegrityInfo, InstanceNameCheck, InstanceNameProblemCode,
@@ -141,22 +140,6 @@ export interface ImportInstanceOptions {
 
 export function getInstanceConfigPath(instancePath: string): string {
   return path.join(instancePath, INSTANCE_CONFIG_FILE);
-}
-
-function exists(target: string): boolean {
-  try {
-    return fs.existsSync(target);
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(target: string): boolean {
-  try {
-    return fs.statSync(target).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function countFiles(dir: string, ext?: string): number {
@@ -359,11 +342,6 @@ function isWritable(target: string): boolean {
   }
 }
 
-function normalizeForCompare(target: string): string {
-  const resolved = path.resolve(target).replace(/[\\/]+$/, '');
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-}
-
 /** 列出所有可用安装位置（默认目录在首位，按路径去重） */
 export function listInstallLocations(): InstallLocation[] {
   const { game } = getConfig();
@@ -396,54 +374,6 @@ export function listInstallLocations(): InstallLocation[] {
   }
 
   return result;
-}
-
-/** 带归属信息的实例（多安装位置聚合后的条目） */
-export interface InstanceWithLocation extends InstanceInfo {
-  /** 实例所属游戏根目录（绝对路径） */
-  gamePath: string;
-  /** 所属安装位置的展示名 */
-  locationLabel: string;
-  isDefaultLocation: boolean;
-}
-
-/**
- * 跨所有安装位置扫描实例。
- * 单个位置损坏不影响其他位置；结果按最近游玩时间倒序。
- */
-export function listAllInstances(): {
-  locations: InstallLocation[];
-  instances: InstanceWithLocation[];
-} {
-  const locations = listInstallLocations();
-  const instances: InstanceWithLocation[] = [];
-  const seenKeys = new Set<string>();
-
-  for (const location of locations) {
-    let items: InstanceInfo[] = [];
-    try {
-      items = listInstances(location.resolvedPath);
-    } catch {
-      items = [];
-    }
-
-    for (const info of items) {
-      // 同一物理目录被两个位置同时收录时只保留第一个（默认位置优先）
-      const key = normalizeForCompare(info.path);
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-
-      instances.push({
-        ...info,
-        gamePath: location.resolvedPath,
-        locationLabel: location.label,
-        isDefaultLocation: location.isDefault,
-      });
-    }
-  }
-
-  instances.sort((a, b) => (b.config.lastPlayedDate || 0) - (a.config.lastPlayedDate || 0));
-  return { locations, instances };
 }
 
 // ==================== 实例 CRUD ====================
@@ -1324,13 +1254,6 @@ export async function importExistingInstance(
   });
 
   return getInstanceInfo(name, gamePath);
-}
-
-// 供 UI 展示加载器徽章（避免渲染端重复实现识别逻辑）
-export function inspectVersionLoaders(gamePath: string, versionId: string): LoaderKey[] {
-  const jsonPath = path.join(gamePath, 'versions', versionId, `${versionId}.json`);
-  const json = readVersionJson(jsonPath);
-  return json ? (Object.keys(detectLoaderVersionsFromJson(json)) as LoaderKey[]) : [];
 }
 
 // ==================== 实例图标 ====================

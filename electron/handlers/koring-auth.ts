@@ -1,9 +1,6 @@
-import electron from 'electron';
-const { ipcMain } = electron;
 import {
   requestDeviceCode,
   pollForTokenOnce,
-  refreshAccessToken,
   saveKoringAuth,
   readKoringAuth,
   deleteKoringAuth,
@@ -14,7 +11,7 @@ import {
   isKoringDeviceServiceEnabled,
 } from '../core/koring-device';
 import { createLogger } from '../core/logger';
-import { handleResult } from './ipc-result';
+import { errorText, handleResult } from './ipc-result';
 
 const log = createLogger('koring-auth');
 
@@ -31,45 +28,22 @@ export function registerKoringAuthHandlers() {
     return await requestDeviceCode();
   });
 
-  ipcMain.handle('koring-auth:poll-token', async (_event, deviceCode: string) => {
-    try {
-      requireKoringDevice();
-      const result = await pollForTokenOnce(deviceCode);
-      const user = saveKoringAuth(result);
-      return { success: true, data: { user }, error: null };
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      return { success: false, data: null, error: msg };
-    }
-  });
-
-  handleResult('koring-auth:refresh', async () => {
-    const stored = readKoringAuth();
-    if (!stored?.refresh_token) throw new Error('No refresh token');
-    const result = await refreshAccessToken(stored.refresh_token);
-    const user = saveKoringAuth(result);
+  handleResult('koring-auth:poll-token', async (deviceCode: string) => {
+    requireKoringDevice();
+    const user = saveKoringAuth(await pollForTokenOnce(deviceCode));
     return { user };
-  }, String);
+  });
 
   /**
    * 只返回渲染端展示所需的资料（user / expires_at）。
    * access_token / refresh_token / id_token 仅保留在主进程内存与加密文件里。
    */
-  ipcMain.handle('koring-auth:get-user', () => {
-    try {
-      const stored = readKoringAuth();
-      if (!stored?.user?.sub) {
-        return { success: true, data: null, error: null };
-      }
-      return {
-        success: true,
-        data: { user: stored.user, expires_at: stored.expires_at },
-        error: null,
-      };
-    } catch (e: unknown) {
-      log.warn(`[koring-auth] 读取本地登录态失败：${e instanceof Error ? e.message : String(e)}`);
-      return { success: false, data: null, error: String(e) };
-    }
+  handleResult('koring-auth:get-user', () => {
+    const stored = readKoringAuth();
+    return stored?.user?.sub ? { user: stored.user, expires_at: stored.expires_at } : null;
+  }, (e) => {
+    log.warn(`[koring-auth] 读取本地登录态失败：${errorText(e)}`);
+    return String(e);
   });
 
   /**

@@ -1,4 +1,4 @@
-import { searchMods, getModDetail, getModVersions, getCategories, getGameVersions } from '../core/modrinth';
+import { searchMods, getModVersions, getCategories, getGameVersions } from '../core/modrinth';
 import { installContent } from '../core/content-install';
 import { resolveInstanceDataDir } from '../core/instance';
 import { handleResult } from './ipc-result';
@@ -40,13 +40,6 @@ export function registerModsHandlers() {
 
   handleResult('mods:game-versions', async () => {
     return await getGameVersions();
-  }, String);
-
-  handleResult('mods:detail', async (payload: { projectId: string; source: string }) => {
-    return await getModDetail(
-      payload.projectId,
-      payload.source as 'modrinth' | 'curseforge'
-    );
   }, String);
 
   handleResult('mods:versions', async (payload: {

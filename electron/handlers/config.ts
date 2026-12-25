@@ -1,7 +1,7 @@
 import electron from 'electron';
-const { ipcMain, app } = electron;
+const { app } = electron;
 import * as fs from 'fs';
-import { getConfig, saveConfig, updateConfig, type AppConfig, configPath } from '../config';
+import { getConfig, updateConfig, configPath } from '../config';
 import { resetStartupCache } from '../core/launcher-api';
 import { isKoringDeviceServiceEnabled } from '../core/koring-device';
 import { terracottaService } from '../core/terracotta';
@@ -17,11 +17,6 @@ interface WinRef {
 export function registerConfigHandlers(win: WinRef) {
   handleResult('config:get', () => {
     return getConfig();
-  }, String);
-
-  handleResult('config:save', (config: AppConfig) => {
-    saveConfig(config);
-    return null;
   }, String);
 
   // 广播防抖：输入框/滑块每键触发 update 时，不立刻全树广播（避免整页重渲染打断交互），

@@ -1,10 +1,10 @@
-import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { type ScannedVersion, scanGameDirectories } from './version-scan';
 import type {
   DiscoveryResult, GameFolderCandidate, GameFolderKind, LauncherKind, VersionSummary,
 } from '../shared/game-folder';
+import { exists, isDirectory, normalizeForCompare } from './fs-utils';
 export type {
   DiscoveryResult, GameFolderCandidate, GameFolderKind, LauncherKind, VersionSummary,
 } from '../shared/game-folder';
@@ -32,27 +32,6 @@ export interface GameFolderInfo {
   versions: ScannedVersion[];
   summary: VersionSummary;
   warnings: string[];
-}
-
-function exists(target: string): boolean {
-  try {
-    return fs.existsSync(target);
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(target: string): boolean {
-  try {
-    return fs.statSync(target).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-function normalizeForCompare(target: string): string {
-  const resolved = path.resolve(target).replace(/[\\/]+$/, '');
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
 /** 探测启动器特征文件 */
