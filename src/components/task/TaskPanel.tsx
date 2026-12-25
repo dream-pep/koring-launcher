@@ -9,13 +9,17 @@
 // 请勿在未经Lingke Network (china)允许的范围内修改代码并分发
 
 import {
+  cloneElement,
   createContext,
+  isValidElement,
   memo,
   useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import clsx from "clsx";
@@ -117,7 +121,10 @@ function AnimatedItem({ children, index = 0 }: { children: ReactNode; index?: nu
   );
 }
 
-/** 卡内动作按钮（tonal pill）：所有「互动」都是真按钮，不再是纯文字链接 */
+/**
+ * 卡内动作按钮：统一用 shadcn Button（ui/button），小号 xs。
+ * 主动作 default（实心主色）、中性 secondary、危险 destructive（淡红）。
+ */
 function CardActionButton({
   label,
   onClick,
@@ -130,22 +137,16 @@ function CardActionButton({
   icon?: ReactNode;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      size="xs"
+      variant={tone === "primary" ? "default" : tone === "danger" ? "destructive" : "secondary"}
       onClick={onClick}
-      className={clsx(
-        "inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium",
-        "transition-[background-color,transform] duration-150 hover:brightness-110 active:scale-[0.96]",
-        tone === "primary" && "bg-primary/12 text-primary hover:bg-primary/18",
-        tone === "neutral" &&
-          "bg-foreground/[0.07] text-foreground/80 hover:bg-foreground/[0.12]",
-        tone === "danger" &&
-          "bg-destructive/10 text-destructive hover:bg-destructive/16",
-      )}
+      className="cursor-pointer"
     >
       {icon}
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -163,16 +164,31 @@ const SwipeOpenContext = createContext<{
   setOpenId: (id: string | null) => void;
 }>({ openId: null, setOpenId: () => undefined });
 
-const SWIPE_ACTION_WIDTH = 72;
-const SWIPE_ACTION_GAP = 8;
+/** 左滑操作块宽度：克制的窄块（iOS 比例），不要又宽又高喧宾夺主 */
+const SWIPE_ACTION_WIDTH = 54;
+const SWIPE_ACTION_GAP = 6;
 /** 滑过卡宽这个比例松手 = 滑到底，直接执行删除（仅可删除项） */
 const FULL_SWIPE_RATIO = 0.55;
 
-const SWIPE_TONE_CLASS: Record<SwipeAction["tone"], string> = {
-  neutral: "bg-foreground/[0.16] text-foreground hover:bg-foreground/[0.24]",
-  danger: "bg-red-500 text-white hover:bg-red-600",
-  primary: "bg-primary text-primary-foreground hover:brightness-110",
-  amber: "bg-amber-500 text-white hover:bg-amber-600",
+/**
+ * 左滑操作块同样用 shadcn Button：中性 secondary、主动作 default、
+ * 危险 destructive 并覆盖成 iOS 式实心红（滑到底拉伸时也保持红色）、
+ * 暂停琥珀覆盖。覆盖类经 cn/tailwind-merge 压过 variant 的同类样式。
+ */
+const SWIPE_TONE_VARIANT: Record<
+  SwipeAction["tone"],
+  { variant: "default" | "secondary" | "destructive"; className?: string }
+> = {
+  neutral: { variant: "secondary" },
+  danger: {
+    variant: "destructive",
+    className: "bg-red-500 text-white hover:bg-red-600 dark:bg-red-500 dark:hover:bg-red-600",
+  },
+  primary: { variant: "default" },
+  amber: {
+    variant: "secondary",
+    className: "bg-amber-500 text-white hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-600",
+  },
 };
 
 /**
@@ -336,10 +352,28 @@ function SwipeRow({
   // 滑过露出宽度后，最右侧（危险）按钮拉伸填满多露出的区域（iOS 清除按钮行为）
   const stretch = onFullSwipe ? Math.max(0, magnitude - revealWidth) : 0;
 
+  // 滑动 transform 必须加在卡片元素自身（notice-surface 所在元素），
+  // 不能加在外层包裹 div：祖先 transform 会让子元素的 backdrop-filter
+  // 失效，卡片磨砂玻璃就没了。原版通知卡也是 transform 与
+  // notice-surface 同元素。静止（offset=0）时不写 transform。
+  const cardStyle: CSSProperties = {
+    transform: offset !== 0 ? `translateX(${offset}px)` : undefined,
+    transition:
+      !dragging && !reduceMotion ? "transform 200ms ease-out" : undefined,
+  };
+  const card = isValidElement(children)
+    ? cloneElement(children as ReactElement<{ style?: CSSProperties }>, {
+        style: {
+          ...(children as ReactElement<{ style?: CSSProperties }>).props.style,
+          ...cardStyle,
+        },
+      })
+    : children;
+
   return (
     <div
       ref={wrapRef}
-      className="relative overflow-hidden"
+      className="relative overflow-hidden rounded-[14px]"
       style={{ touchAction: "pan-y" }}
       onPointerDown={startDrag}
       onPointerMove={moveDrag}
@@ -352,10 +386,13 @@ function SwipeRow({
           {actions.map((action, index) => {
             const isLast = index === actions.length - 1;
             const Icon = action.icon;
+            const tone = SWIPE_TONE_VARIANT[action.tone];
             return (
-              <button
+              <Button
                 key={action.key}
                 type="button"
+                size="xs"
+                variant={tone.variant}
                 data-swipe-action
                 aria-label={action.label}
                 onFocus={() => {
@@ -372,30 +409,21 @@ function SwipeRow({
                   }
                 }}
                 className={clsx(
-                  "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-[14px] text-[12px] font-medium",
-                  "transition-[background-color,filter] duration-150 active:brightness-90",
-                  SWIPE_TONE_CLASS[action.tone],
+                  "h-full cursor-pointer flex-col gap-0.5 rounded-[14px] px-0 text-[11px]",
+                  tone.className,
                 )}
                 style={{
                   width: SWIPE_ACTION_WIDTH + (isLast ? stretch : 0),
                 }}
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon className="size-3.5 shrink-0" />
                 <span className="whitespace-nowrap">{action.label}</span>
-              </button>
+              </Button>
             );
           })}
         </div>
       ) : null}
-      <div
-        className={clsx(
-          "relative",
-          !dragging && !reduceMotion && "transition-transform duration-200 ease-out",
-        )}
-        style={{ transform: `translateX(${offset}px)` }}
-      >
-        {children}
-      </div>
+      {card}
     </div>
   );
 }
@@ -562,7 +590,7 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
                     notice.localAction?.label ??
                     (notice.action?.type === "link" ? "查看详情" : "前往")
                   }
-                  icon={<ExternalLink className="h-3 w-3" />}
+                  icon={<ExternalLink className="size-3" />}
                   onClick={() => {
                     markRead(notice.id);
                     if (notice.localAction) notice.localAction.onClick();
@@ -628,7 +656,7 @@ function formatLogTime(ts: number): string {
 
 /**
  * 任务卡片（通知中心内）：与通知卡同一套样式——notice-surface、左侧图标、
- * 标题 + 日期、摘要/状态行、真实进度条、pill 按钮动作，左滑露出操作块。
+ * 标题 + 日期、摘要/状态行、真实进度条、shadcn 按钮动作，左滑露出操作块。
  * 状态用摘要行文字 + 图标颜色表达，不再堆状态/xmcl 徽标。
  * 功能与原 TaskCard 一致：暂停/继续/取消/重试/移除、日志展开
  * （alwaysShowInstallDetails 配置照常生效）。
@@ -679,7 +707,7 @@ function TaskNoticeRow({ task }: { task: Task }) {
       : undefined,
   ].filter(Boolean);
 
-  // 卡内动作（pill 按钮）：进行中任务的常用控制直接可见；「移除」只放左滑
+  // 卡内动作（shadcn 按钮）：进行中任务的常用控制直接可见；「移除」只放左滑
   const actions: Array<{
     label: string;
     onClick: () => void;
@@ -894,7 +922,7 @@ function UpdateDownloadRow() {
           <div className="mt-2">
             <CardActionButton
               label={installed ? "前往安装" : "查看进度"}
-              icon={<ExternalLink className="h-3 w-3" />}
+              icon={<ExternalLink className="size-3" />}
               onClick={() => useRouteStore.getState().navigate("update")}
             />
           </div>
@@ -1193,14 +1221,14 @@ export function TaskPanel() {
           // 圆角卡片浮起：四周留出间距，不贴边
           "fixed right-4 top-[52px] bottom-4 w-[440px] max-w-[calc(100vw-2rem)] z-[90] flex flex-col overflow-hidden",
           "rounded-2xl",
-          // 与启动游戏按钮一致的模糊磨砂背景（blur 值很小，配合 will-change 不拖慢动画）
-          "bg-background/60 backdrop-blur-[5px]",
+          // 磨砂面板：背景 45% + blur 18px，壁纸透进来模糊，卡片再叠一层半透明才有玻璃感
+          "bg-background/45 backdrop-blur-[18px] backdrop-saturate-150",
           "border border-[color:var(--titlebar-border)]",
           "shadow-lg shadow-black/5 dark:shadow-black/20",
-          // 提升为独立合成层，保证 transform 动画走 GPU 合成
-          "will-change-transform",
+          // 静止时不留 transform/will-change：祖先常驻 transform 会
+          // 压住子卡片的 backdrop-filter，磨砂玻璃出不来
           "transition-transform duration-[220ms] ease-spring-soft",
-          visible ? "translate-x-0" : "translate-x-full",
+          visible ? undefined : "translate-x-full",
         )}
       >
         {/* 面板头部：固定不滚动 */}
@@ -1246,13 +1274,13 @@ export function TaskPanel() {
                 transition={blockTransition}
               >
                 <Button
-                  variant="ghost"
-                  size="sm"
+                  variant="secondary"
+                  size="xs"
                   onClick={markAllRead}
                   title="全部标为已读"
-                  className="h-6 gap-1 rounded-full bg-foreground/[0.05] px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  className="cursor-pointer"
                 >
-                  <CheckCheck className="w-3 h-3" />
+                  <CheckCheck className="size-3" />
                   全部已读
                 </Button>
               </m.div>
@@ -1266,13 +1294,13 @@ export function TaskPanel() {
                 transition={blockTransition}
               >
                 <Button
-                  variant="ghost"
-                  size="sm"
+                  variant="secondary"
+                  size="xs"
                   onClick={handleClearAll}
                   title="清空历史任务"
-                  className="h-6 gap-1 rounded-full bg-foreground/[0.05] px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                  className="cursor-pointer hover:text-destructive"
                 >
-                  <Trash2 className="w-3 h-3" />
+                  <Trash2 className="size-3" />
                   清空
                 </Button>
               </m.div>

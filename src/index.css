@@ -797,9 +797,13 @@ html[data-transitioning] .silk-snapshot {
 .reduce-transparency {
   --titlebar-bg: var(--background);
 }
-.reduce-transparency .glass-card {
+.reduce-transparency .glass-card,
+.reduce-transparency .notice-surface {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+.reduce-transparency .notice-surface {
+  background: var(--popover);
 }
 
 .high-contrast {
@@ -809,10 +813,12 @@ html[data-transitioning] .silk-snapshot {
   --foreground: oklch(1 0 0);
 }
 
-/* 通知面板卡片：popover 90% + 细边框 + 柔阴影 + 磨砂 */
+/* 通知面板卡片：popover 58% + 细边框 + 柔阴影 + 磨砂。
+   不能太不透明：卡片叠在通知中心面板（background 45%）之上，
+   90% 时双层叠加几乎实心，backdrop blur 透不出来就没有磨砂感。 */
 .notice-surface {
   border: 1px solid var(--titlebar-border);
-  background: color-mix(in oklch, var(--popover) 90%, transparent);
+  background: color-mix(in oklch, var(--popover) 58%, transparent);
   color: var(--popover-foreground);
   box-shadow:
     0 18px 40px -18px rgba(0, 0, 0, 0.35),

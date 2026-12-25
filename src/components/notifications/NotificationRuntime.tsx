@@ -16,6 +16,7 @@ import { launcherAccountNotifications } from "@/api/launcher-api";
 import { runNotificationAction } from "@/lib/notification-actions";
 import { originStyleFor } from "@/lib/pointer-origin";
 import { NotificationBannerView, NotificationIconView } from "./presets";
+import { Button } from "@/components/ui/button";
 
 /** 与 index.css 的 notification-toast-exit-right 动画时长一致 */
 const EXIT_ANIMATION_MS = 240;
@@ -279,17 +280,19 @@ export function NotificationRuntime() {
               </p>
             ) : null}
           </div>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-xs"
             onClick={(event) => {
               event.stopPropagation();
               startExit();
             }}
             aria-label="关闭通知"
-            className="shrink-0 cursor-pointer rounded-full bg-foreground/[0.05] p-1.5 text-muted-foreground/60 transition-[background-color,color,transform] hover:bg-foreground/[0.1] hover:text-foreground active:scale-95"
+            className="shrink-0 cursor-pointer rounded-full text-muted-foreground/60 hover:text-foreground"
           >
-            <X className="h-3.5 w-3.5" />
-          </button>
+            <X className="size-3.5" />
+          </Button>
         </div>
 
         {active.isProgress ? (
@@ -314,17 +317,18 @@ export function NotificationRuntime() {
 
         {hasAction ? (
           <div className="mt-3 flex justify-end">
-            <button
+            <Button
               type="button"
+              size="sm"
               onClick={(event) => {
                 event.stopPropagation();
                 handleAction();
               }}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.96]"
+              className="cursor-pointer"
             >
               {actionLabel}
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
+              <ChevronRight className="size-3.5" />
+            </Button>
           </div>
         ) : null}
       </div>
