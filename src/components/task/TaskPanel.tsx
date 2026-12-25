@@ -362,8 +362,24 @@ function NoticeRow({ notice }: { notice: NotificationRecord }) {
               </div>
             ) : null}
             {notice.isProgress ? (
-              <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-primary/10">
-                <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+              <div className="mt-1.5 flex items-center gap-2">
+                <div className="h-1 flex-1 overflow-hidden rounded-full bg-primary/10">
+                  {typeof notice.progressPercent === "number" ? (
+                    <div
+                      className="h-full rounded-full bg-primary transition-[width] duration-300"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, notice.progressPercent))}%`,
+                      }}
+                    />
+                  ) : (
+                    <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
+                  )}
+                </div>
+                {typeof notice.progressPercent === "number" ? (
+                  <span className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground">
+                    {Math.floor(notice.progressPercent)}%
+                  </span>
+                ) : null}
               </div>
             ) : null}
             {notice.action || notice.localAction ? (
@@ -431,14 +447,25 @@ function CircularProgress({ percent }: { percent: number }) {
 /**
  * 更新下载进度（后台下载时也显示在通知中心）：
  * 左侧圆形进度条，右侧「正在下载更新」+ 版本 / 百分比。
+ *
+ * 去重：更新全生命周期已由 UpdateNotificationBridge 推成同一条通知
+ * （local:update:<version>）进入通知中心，通知行自带标题/摘要/真实进度/
+ * 动作按钮。通知行已在中心时不再渲染这张下载卡，避免两张更新卡重复；
+ * 通知行被用户删掉、或还没收进中心（横幅阶段）时，这张卡照常兜底显示。
  */
 function UpdateDownloadNotice() {
   const downloading = useUpdateStore((s) => s.downloading);
   const installed = useUpdateStore((s) => s.installed);
   const progress = useUpdateStore((s) => s.progress);
   const update = useUpdateStore((s) => s.update);
+  const updateNoticeInCenter = useNotificationStore((s) =>
+    s.items.some(
+      (item) => item.id.startsWith("local:update:") && item.entered && !item.deleted,
+    ),
+  );
 
   if (!downloading && !installed) return null;
+  if (updateNoticeInCenter) return null;
 
   const percent = installed ? 100 : Math.max(0, Math.min(100, progress?.percent ?? 0));
   return (
